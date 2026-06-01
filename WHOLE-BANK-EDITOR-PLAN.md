@@ -1,7 +1,6 @@
 # Whole-Bank Editor Plan
 
-This note is for building a real whole-bank editor inside HMA instead of
-trying to fake it from exported HTML alone.
+This note is for building a real whole-bank editor inside HMA.
 
 ## What HMA Already Has
 
@@ -57,23 +56,6 @@ The right path is:
 2. Replace the ad-hoc neighbor rendering with a real bank-wide composition
    layer.
 3. Route edit actions into the currently targeted child map.
-
-## Why The HTML Builder Hits A Wall
-
-The external HTML atlas/builder is useful for layout planning, but it cannot
-do HMA-native editing because it does not own:
-
-- map data pointers
-- layout mutation
-- repoint logic
-- event editing
-- connection authoring
-- tile/block editing state
-
-Those all already live in HMA.
-
-So the bank-wide editor should live in HMA and only use the external atlas
-ideas as reference.
 
 ## Recommended Architecture
 
@@ -170,8 +152,7 @@ Suggested data:
 - pixel position
 - locked/manual flag
 
-This matches the external HTML builder workflow and gives a bridge between
-planning and in-editor work.
+This gives a way to preserve manual layout corrections across sessions.
 
 ## Important Constraints
 
@@ -207,4 +188,3 @@ If that works, the rest becomes incremental instead of speculative.
 - `src/HexManiac.Core/ViewModels/Map/MapRepointer.cs`
 - `src/HexManiac.Core/ViewModels/Map/MapSlider.cs`
 - `src/HexManiac.Core/ViewModels/Map/HackMapCompatibility.cs`
-
