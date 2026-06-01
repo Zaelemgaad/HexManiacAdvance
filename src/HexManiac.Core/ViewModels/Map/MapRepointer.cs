@@ -389,7 +389,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          var blocksetTable = layout.GetSubTable(blocksetName);
          if (blocksetTable == null) return (0, 0);
          var blockset = blocksetTable[0];
-         var blockCount = model.IsFRLG() ? 640 : 512;
+         var blockCount = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
          if (!primary) blockCount = 1024 - blockCount;
          var maxBlockCount = blockCount;
          var blockStart = blockset.GetAddress(Format.Blocks);
@@ -477,7 +477,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       private void ExecuteRepointSecondaryTileset() => RepointTileset(Format.SecondaryBlockset, repointSecondaryTileset);
 
       private void RepointTileset(string blocksetName, StubCommand command) {
-         var maxTileCount = model.IsFRLG() ? 640 : 512;
+         var maxTileCount = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
          if (blocksetName == Format.SecondaryBlockset) maxTileCount = 1024 - maxTileCount;
          var layout = GetLayout();
          var blockset = layout.GetSubTable(blocksetName)[0];
@@ -569,7 +569,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
 
       private (int, int) EstimateTileCount(ModelArrayElement blockset) {
          if (blockset == null) return (0, 0);
-         int maxTiles = model.IsFRLG() ? 640 : 512;
+         int maxTiles = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
          if (blockset.GetValue("isSecondary") != 0) maxTiles = 1024 - maxTiles;
          int currentTiles = maxTiles;
          var tilesetAddress = blockset.GetAddress(Format.Tileset);

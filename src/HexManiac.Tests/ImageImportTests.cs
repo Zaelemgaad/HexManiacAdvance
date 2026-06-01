@@ -7,6 +7,7 @@ using HavenSoft.HexManiac.Core.ViewModels.Tools;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -150,6 +151,33 @@ namespace HavenSoft.HexManiac.Tests {
          // but the rendered image should be the same
          var importedPixelData = ViewPort.Tools.SpriteTool.PixelData;
          AssertPixelDataEqual(pixelData, palette, importedPixelData);
+      }
+
+      [Fact]
+      public void ProgrammaticTryImport_UsesIndexedImageWhenAvailable() {
+         SetupSprites();
+         var spriteRun = (ISpriteRun)ViewPort.Model.GetNextRun(0x20);
+         var paletteRun = (IPaletteRun)ViewPort.Model.GetNextRun(0x05000);
+         var exportedPixels = spriteRun.GetPixels(ViewPort.Model, 0, -1);
+         var exportedPalette = paletteRun.GetPalette(ViewPort.Model, 0).ToArray();
+         var loadImageCalled = false;
+
+         var fs = new StubFileSystem {
+            LoadImage = _ => {
+               loadImageCalled = true;
+               throw new IOException("Flat image load should not be used when indexed image data is available.");
+            },
+            TryLoadIndexImage = (ref string filename, out int[,] imageData, out IReadOnlyList<short> paletteData) => {
+               imageData = (int[,])exportedPixels.Clone();
+               paletteData = exportedPalette;
+               return true;
+            },
+         };
+
+         var error = ViewPort.Tools.SpriteTool.TryImport(fs, string.Empty, 0x20, "sprite.png", ImportType.Cautious);
+
+         Assert.False(error.HasError, error.ErrorMessage);
+         Assert.False(loadImageCalled);
       }
 
       [Fact]

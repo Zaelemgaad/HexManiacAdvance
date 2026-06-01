@@ -342,40 +342,51 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       }
 
       public static IReadOnlyDictionary<int, IReadOnlyList<int>> GetPokemonTutorMoves(IDataModel model) {
-         var start = model.GetAddressFromAnchor(new NoDataChangeDeltaModel(), -1, HardcodeTablesModel.TutorCompatibility);
-         if (!start.InRange(0, model.Count)) return null;
-         if (model.GetNextRun(start) is not ArrayRun array) return null;
-         var table = new ModelTable(model, array);
-         var options = model.GetTableModel(HardcodeTablesModel.MoveTutors);
-         if (options == null) return null;
-         var results = new AutoDictionary<int, List<int>>(i => new());
-         foreach (var element in table) {
-            if (!element.HasField("moves")) break;
-            var move = element.GetTuple("moves");
-            for (int i = 0; i < move.FieldCount; i++) {
-               if ((model[element.Start + i / 8] & (1 << i)) == 0) continue;
-               results[element.ArrayIndex].Add(options[i].GetValue(0));
-            }
-         }
-         return new Dictionary<int, IReadOnlyList<int>>(results.Select(kvp => new KeyValuePair<int, IReadOnlyList<int>>(kvp.Key, kvp.Value)));
+         return GetPokemonCompatibilityMoves(model, HardcodeTablesModel.TutorCompatibility, HardcodeTablesModel.MoveTutors);
       }
 
       public static IReadOnlyDictionary<int, IReadOnlyList<int>> GetPokemonTmMoves(IDataModel model) {
-         var start = model.GetAddressFromAnchor(new NoDataChangeDeltaModel(), -1, HardcodeTablesModel.TmCompatibility);
+         return GetPokemonCompatibilityMoves(model, HardcodeTablesModel.TmCompatibility, HardcodeTablesModel.TmMoves);
+      }
+
+      private static IReadOnlyDictionary<int, IReadOnlyList<int>> GetPokemonCompatibilityMoves(IDataModel model, string compatibilityAnchor, string movesAnchor) {
+         var start = model.GetAddressFromAnchor(new NoDataChangeDeltaModel(), -1, compatibilityAnchor);
          if (!start.InRange(0, model.Count)) return null;
          if (model.GetNextRun(start) is not ArrayRun array) return null;
          var table = new ModelTable(model, array);
-         var options = model.GetTableModel(HardcodeTablesModel.TmMoves);
+         var options = model.GetTableModel(movesAnchor);
          if (options == null) return null;
+
+         var moveField = array.ElementContent.FirstOrDefault(segment => segment.Name == "moves");
+         if (moveField == null) return null;
+         var moveFieldOffset = array.ElementContent.Until(segment => segment == moveField).Sum(segment => segment.Length);
          var results = new AutoDictionary<int, List<int>>(i => new());
+
+         if (moveField is ArrayRunBitArraySegment bitArrayField) {
+            var fieldCount = Math.Min(options.Count, bitArrayField.Length * 8);
+            foreach (var element in table) {
+               var moveStart = element.Start + moveFieldOffset;
+               for (int i = 0; i < fieldCount; i++) {
+                  var mask = 1 << (i % 8);
+                  if ((model[moveStart + i / 8] & mask) == 0) continue;
+                  results[element.ArrayIndex].Add(options[i].GetValue(0));
+               }
+            }
+            return new Dictionary<int, IReadOnlyList<int>>(results.Select(kvp => new KeyValuePair<int, IReadOnlyList<int>>(kvp.Key, kvp.Value)));
+         }
+
          foreach (var element in table) {
             if (!element.HasField("moves")) break;
             var move = element.GetTuple("moves");
-            for (int i = 0; i < move.FieldCount; i++) {
-               if ((model[element.Start + i / 8] & (1 << i)) == 0) continue;
+            var moveStart = element.Start + moveFieldOffset;
+            var fieldCount = Math.Min(move.FieldCount, options.Count);
+            for (int i = 0; i < fieldCount; i++) {
+               var mask = 1 << (i % 8);
+               if ((model[moveStart + i / 8] & mask) == 0) continue;
                results[element.ArrayIndex].Add(options[i].GetValue(0));
             }
          }
+
          return new Dictionary<int, IReadOnlyList<int>>(results.Select(kvp => new KeyValuePair<int, IReadOnlyList<int>>(kvp.Key, kvp.Value)));
       }
 

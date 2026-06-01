@@ -226,6 +226,13 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       public string Name => (primaryMap?.FullName ?? "Map") + (history.HasDataChange ? "*" : string.Empty);
       public string FullFileName => viewPort.FullFileName;
       public bool SpartanMode { get; set; }
+      private bool showCurrentBank;
+      public bool ShowCurrentBank {
+         get => showCurrentBank;
+         set => Set(ref showCurrentBank, value, old => {
+            if (primaryMap != null) UpdatePrimaryMap(primaryMap);
+         });
+      }
       public bool IsMetadataOnlyChange => false;
       public ICommand Save => viewPort.Save;
       public ICommand SaveAs => viewPort.SaveAs;
@@ -426,13 +433,12 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          history.Undo.CanExecuteChanged += (sender, e) => undo.RaiseCanExecuteChanged();
          history.Redo.CanExecuteChanged += (sender, e) => redo.RaiseCanExecuteChanged();
          history.Bind(nameof(history.HasDataChange), (sender, e) => NotifyPropertyChanged(nameof(Name)));
-         var isFRLG = model.IsFRLG();
-         PrimaryTiles = isFRLG ? 640 : 512;
+         PrimaryTiles = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
          PrimaryBlocks = PrimaryTiles;
          this.format = new Format(model);
 
          templates = eventTemplate;
-         var map = new BlockMapViewModel(fileSystem, Tutorials, viewPort, format, templates, 3, 0) { AllOverworldSprites = eventTemplate.OverworldGraphics };
+         var map = CreateInitialMap(fileSystem, viewPort, eventTemplate.OverworldGraphics);
          UpdatePrimaryMap(map);
          for (int i = 0; i < 0x40; i++) CollisionOptions.Add(i.ToString("X2"));
 
@@ -477,8 +483,9 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       }
 
       private void UpdatePrimaryMap(BlockMapViewModel map) {
-         if (!map.IsValidMap) {
-            if (primaryMap != null && primaryMap.IsValidMap) return;
+         var shouldUpdateShortcut = primaryMap == null || primaryMap.MapID != map.MapID;
+         if (!IsUsableMap(map)) {
+            if (primaryMap != null && IsUsableMap(primaryMap)) return;
             map = VisibleMaps.FirstOrDefault(vis => vis.IsValidMap);
             if (map == null) {
                OnError.Raise(this, "Couldn't find a valid visible map.");
@@ -524,19 +531,11 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
             selectedEvent = null;
             NotifyPropertiesChanged(nameof(Blocks), nameof(Name), nameof(ShowEventPanel));
          }
+         if (shouldUpdateShortcut && primaryMap != null) UpdateMapShortcut(primaryMap);
 
          // update the neighbor maps
          var oldMaps = VisibleMaps.ToList();
-         var neighborDepth = 1;
-         if (map.SpriteScale <= .5) neighborDepth = 2;
-         if (map.SpriteScale <= .25) neighborDepth = 3;
-         if (map.SpriteScale <= .125) neighborDepth = 4;
-         if (map.SpriteScale <= .0625) neighborDepth = 5;
-         var newMaps = GetMapNeighbors(map, neighborDepth).ToList();
-         newMaps.Add(map);
-         var mapDict = new Dictionary<int, BlockMapViewModel>();
-         newMaps.ForEach(m => mapDict[m.MapID] = m);
-         newMaps = mapDict.Values.ToList();
+         var newMaps = GetVisibleMapsForCurrentMode(map);
          foreach (var oldM in oldMaps) if (!newMaps.Any(newM => oldM.MapID == newM.MapID)) VisibleMaps.Remove(oldM);
          foreach (var newM in newMaps) {
             bool match = false;
@@ -553,6 +552,148 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
 
          UpdateBlockBagVisual();
          IsValidState = true;
+      }
+
+      private List<BlockMapViewModel> GetVisibleMapsForCurrentMode(BlockMapViewModel map) {
+         if (showCurrentBank) return GetCurrentBankMaps(map);
+
+         var neighborDepth = GetNeighborDepthForScale(map);
+         var newMaps = GetMapNeighbors(map, neighborDepth).ToList();
+         newMaps.Add(map);
+         var mapDict = new Dictionary<int, BlockMapViewModel>();
+         newMaps.ForEach(m => mapDict[m.MapID] = m);
+         return mapDict.Values.ToList();
+      }
+
+      private List<BlockMapViewModel> GetCurrentBankMaps(BlockMapViewModel primary) {
+         var group = primary.MapID / 1000;
+         var placedMaps = new Dictionary<int, BlockMapViewModel> { [primary.MapID] = primary };
+         var queue = new Queue<BlockMapViewModel>();
+         queue.Enqueue(primary);
+
+         var directions = new[] {
+            MapDirection.Up, MapDirection.Down, MapDirection.Left, MapDirection.Right, MapDirection.Dive, MapDirection.Emerge,
+         };
+
+         while (queue.Count > 0) {
+            var current = queue.Dequeue();
+            foreach (var neighbor in directions.SelectMany(current.GetNeighbors)) {
+               if (neighbor == null) continue;
+               if (neighbor.MapID / 1000 != group) continue;
+               if (!IsUsableMap(neighbor)) continue;
+               if (placedMaps.ContainsKey(neighbor.MapID)) continue;
+               placedMaps[neighbor.MapID] = neighbor;
+               queue.Enqueue(neighbor);
+            }
+         }
+
+         return placedMaps.Values.ToList();
+      }
+
+      private BlockMapViewModel CreateInitialMap(IFileSystem fileSystem, IEditableViewPort viewPort, IReadOnlyList<IPixelViewModel> overworldSprites) {
+         var candidates = new List<(int Group, int Map)>();
+
+         using (ModelCacheScope.CreateScope(model)) {
+            var mapShortcut = model.GotoShortcuts.FirstOrDefault(shortcut => shortcut.DisplayText == "Maps");
+            if (mapShortcut != null) {
+               if (TryParseExplicitMapToken(mapShortcut.GotoAnchor, out var shortcutGroup, out var shortcutMap)) {
+                  candidates.Add((shortcutGroup, shortcutMap));
+               } else {
+                  var shortcutMaps = model.GetMatchingMaps(mapShortcut.GotoAnchor);
+                  foreach (var shortcutMatch in shortcutMaps) candidates.Add((shortcutMatch.Group, shortcutMatch.Map));
+               }
+            }
+
+            candidates.AddRange(new[] { (3, 0), (0, 0), (1, 0) });
+
+            var allMaps = AllMapsModel.Create(model, () => viewPort.ChangeHistory.CurrentChange);
+            var preferredMap = MapSelectionHeuristics.ChooseBestMap(allMaps.SelectMany(bank => bank));
+            if (preferredMap != null) candidates.Add((preferredMap.Group, preferredMap.Map));
+            for (int group = 0; group < allMaps.Count; group++) {
+               var bank = allMaps[group];
+               if (bank == null) continue;
+               for (int map = 0; map < bank.Count; map++) {
+                  candidates.Add((group, map));
+               }
+            }
+         }
+
+         var seen = new HashSet<int>();
+         foreach (var candidate in candidates) {
+            var key = candidate.Group * 1000 + candidate.Map;
+            if (!seen.Add(key)) continue;
+            var blockMap = new BlockMapViewModel(fileSystem, Tutorials, viewPort, format, templates, candidate.Group, candidate.Map) {
+               AllOverworldSprites = overworldSprites,
+            };
+            if (IsUsableMap(blockMap)) return blockMap;
+         }
+
+         return new BlockMapViewModel(fileSystem, Tutorials, viewPort, format, templates, 3, 0) {
+            AllOverworldSprites = overworldSprites,
+         };
+      }
+
+      private static bool TryParseExplicitMapToken(string token, out int group, out int map) {
+         group = -1;
+         map = -1;
+         if (string.IsNullOrEmpty(token) || !token.StartsWith("maps.bank")) return false;
+
+         var bankMarker = "maps.bank".Length;
+         var firstDot = token.IndexOf('.', bankMarker);
+         if (firstDot < 0) return false;
+         if (!int.TryParse(token.Substring(bankMarker, firstDot - bankMarker), out group)) return false;
+
+         var finalDot = token.LastIndexOf('.');
+         if (finalDot < 0 || finalDot + 1 >= token.Length) return false;
+         var dash = token.IndexOf('-', finalDot + 1);
+         if (dash < 0) return false;
+         if (!int.TryParse(token.Substring(dash + 1), out map)) return false;
+         return true;
+      }
+
+      private static bool IsUsableMap(BlockMapViewModel map) {
+         if (map == null || !map.IsValidMap) return false;
+         var group = map.MapID / 1000;
+         var mapIndex = map.MapID % 1000;
+         return MapSelectionHeuristics.IsUsableMap(new MapModel(map.GetMapModel(), group, mapIndex));
+      }
+
+      private const int VisibleMapCountBudget = 14;
+      private const int VisibleMapBlockBudget = 0x5000;
+
+      private int GetNeighborDepthForScale(BlockMapViewModel map) {
+         var neighborDepth = 1;
+         if (map.SpriteScale <= .5) neighborDepth = 2;
+         if (map.SpriteScale <= .25) neighborDepth = 3;
+         if (map.SpriteScale <= .125) neighborDepth = 4;
+         if (map.SpriteScale <= .0625) neighborDepth = 5;
+
+         // Large hacks can have very tall or highly connected maps. Rendering
+         // multiple recursion layers at full resolution is what makes zooming
+         // out unstable, so reduce depth until the total visible map budget is sane.
+         while (neighborDepth > 0 && !IsNeighborDepthAffordable(map, neighborDepth)) neighborDepth--;
+         return neighborDepth;
+      }
+
+      private bool IsNeighborDepthAffordable(BlockMapViewModel map, int neighborDepth) {
+         var maps = new Dictionary<int, BlockMapViewModel> { [map.MapID] = map };
+         foreach (var neighbor in GetMapNeighbors(map, neighborDepth)) maps[neighbor.MapID] = neighbor;
+
+         if (maps.Count > VisibleMapCountBudget) return false;
+
+         var totalBlocks = 0;
+         foreach (var visibleMap in maps.Values) {
+            totalBlocks += EstimateVisibleBlockCount(visibleMap);
+            if (totalBlocks > VisibleMapBlockBudget) return false;
+         }
+
+         return true;
+      }
+
+      private static int EstimateVisibleBlockCount(BlockMapViewModel map) {
+         var width = Math.Max(1, map.PixelWidth / 16);
+         var height = Math.Max(1, map.PixelHeight / 16);
+         return width * height;
       }
 
       private void RefreshConnectionButtons() {
@@ -746,6 +887,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       }
 
       public void DragUp(double x, double y) {
+         if (showCurrentBank) return;
          var map = MapUnderCursor(x, y);
          if (map != null) UpdatePrimaryMap(map);
       }
@@ -1643,6 +1785,10 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          if (direction == MapDirection.Up) intY = -1;
          if (direction == MapDirection.Down) intY = 1;
          Pan(intX * -32, intY * -32);
+         if (showCurrentBank) {
+            Tutorials.Complete(Tutorial.ArrowKeys_PanMap);
+            return;
+         }
          var map = MapUnderCursor(0, 0);
          Tutorials.Complete(Tutorial.ArrowKeys_PanMap);
          if (map != null) UpdatePrimaryMap(map);

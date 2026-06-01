@@ -51,17 +51,9 @@ namespace HexManiac.Core.Models.Runs.Sprites {
             if (height == -1) height = model.ReadValue(layoutStart + 4);
          }
          (BlockWidth, BlockHeight) = (width, height);
-         var code = model.GetGameCode();
-
-         if (code.Contains("BPR") || code.Contains("BPG")) {
-            PrimaryBlocks = 640;
-            PrimaryTiles = 640;
-            PrimaryPalettes = 7;
-         } else {
-            PrimaryBlocks = 512;
-            PrimaryTiles = 512;
-            PrimaryPalettes = 6;
-         }
+         PrimaryBlocks = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
+         PrimaryTiles = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
+         PrimaryPalettes = HackMapCompatibility.GetPrimaryPaletteCount(model);
       }
 
       public static short[][] ReadPalettes(BlocksetModel blockModel1, BlocksetModel blockModel2, int primaryPalettes) {
@@ -346,16 +338,13 @@ namespace HexManiac.Core.Models.Runs.Sprites {
       public BlocksetModel(IDataModel model, int address) {
          this.model = model;
          this.address = address;
+         primaryBlocks = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
+         primaryTiles = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
+         primaryPalettes = HackMapCompatibility.GetPrimaryPaletteCount(model);
          if (model.IsFRLG()) {
-            primaryBlocks = 640;
-            primaryTiles = 640;
-            primaryPalettes = 7;
             attributeOffset = 20;
             BytesPerAttribute = 4;
          } else {
-            primaryBlocks = 512;
-            primaryTiles = 512;
-            primaryPalettes = 6;
             attributeOffset = 16;
             BytesPerAttribute = 2;
          }

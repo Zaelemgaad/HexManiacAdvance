@@ -244,6 +244,18 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
                   // (multiple maps can have the same map name)
                   var maps = Model.GetMatchingMaps(str);
                   MapInfo gotoMap = null;
+                  MapInfo ChooseBestMapInfo(IEnumerable<MapInfo> candidates) {
+                     using (ModelCacheScope.CreateScope(Model)) {
+                        return candidates
+                           .Select(info => (Info: info, Map: AllMapsModel.Create(Model)[info.Group]?[info.Map]))
+                           .Where(tuple => tuple.Map != null && MapSelectionHeuristics.IsUsableMap(tuple.Map))
+                           .OrderByDescending(tuple => MapSelectionHeuristics.GetScore(tuple.Map))
+                           .ThenBy(tuple => tuple.Info.Group)
+                           .ThenBy(tuple => tuple.Info.Map)
+                           .Select(tuple => tuple.Info)
+                           .FirstOrDefault();
+                     }
+                  }
                   if (str.Contains("-") && str.StartsWith("maps.") && mapper != null) {
                      var bestMaps = maps.Where(info => info.Name.Contains(str)).ToList();
                      if (bestMaps.Count == 1) gotoMap = bestMaps[0];
@@ -254,7 +266,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
                      return ".".Join(parts.Skip(2));
                   }
                   if (maps.Count >= 1 && maps.All(m => maps[0].Name.Contains(ExtractShortName(m))) && mapper != null && !str.TryParseHex(out _)) {
-                     gotoMap = maps[0];
+                     gotoMap = ChooseBestMapInfo(maps) ?? maps[0];
                   } else if (str.Contains("(") && str.Contains(")")) {
                      foreach (var map in maps) {
                         if (map.Name.SkipCount(str) != 0) continue;
@@ -264,7 +276,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
                   }
                   if (gotoMap != null) {
                      var previousMap = mapper.PrimaryMap;
-                     mapper.PrimaryMap = new BlockMapViewModel(mapper.FileSystem, mapper.Tutorials, this, mapper.Format, mapper.Templates, maps[0].Group, maps[0].Map);
+                     mapper.PrimaryMap = new BlockMapViewModel(mapper.FileSystem, mapper.Tutorials, this, mapper.Format, mapper.Templates, gotoMap.Group, gotoMap.Map);
                      args = new TabChangeRequestedEventArgs(mapper);
                      RequestTabChange?.Invoke(this, args);
                      if (args.RequestAccepted) {
@@ -1127,6 +1139,10 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
                if (eventTemplate == null) eventTemplate = new EventTemplate(singletons?.WorkDispatcher ?? InstantDispatch.Instance, Model, Tools.CodeTool.ScriptParser, BlockMapViewModel.RenderOWs(Model));
                CascadeScripts();
                ValidateMatchedWords();
+            }
+            var compatibility = HackMapCompatibility.Apply(FileName, Model, Singletons);
+            if (compatibility.Count > 0) {
+               tools?.LogTool.LogMessages.Add("Applied hack map compatibility: " + string.Join(", ", compatibility));
             }
             dispatcher.DispatchWork(RefreshBackingData); // this work must be done on the UI thread
             if (fs != null) {

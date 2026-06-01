@@ -1534,7 +1534,7 @@ show:
             index -= 20000;
 
          } else {
-            if (owTable == null || index >= owTable.Count) return defaultOW;
+            if (owTable == null || index >= owTable.Count) return BuildEventRender(BuildMissingOverworldColor(index), true);
             dataTable = owTable[index].GetSubTable("data");
             index = 0;
 
@@ -1576,6 +1576,14 @@ show:
          if (invisible) ow = BuildInvisibleEventRender(ow);
          if (flip) ow = ow.ReflectX();
          return ow;
+      }
+
+      private static short BuildMissingOverworldColor(int index) {
+         index = Math.Max(0, index);
+         var red = 6 + (index * 7 % 24);
+         var green = 6 + (index * 11 % 24);
+         var blue = 6 + (index * 13 % 24);
+         return UncompressedPaletteColor.Pack(red, green, blue);
       }
 
       public void ClearUnused() {
@@ -1700,7 +1708,7 @@ show:
       public bool WarpIsOnWarpableBlock(IDataModel model, LayoutModel layout) {
          if (!model.TryGetList("MapAttributeBehaviors", out var list)) return false;
 
-         int primaryBlockCount = model.IsFRLG() ? 640 : 512;
+         int primaryBlockCount = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
          var cell = layout.BlockMap[X, Y];
          if (cell == null) return true; // failure to read layout, this warp rendering doesn't matter.
          var tile = cell.Tile;

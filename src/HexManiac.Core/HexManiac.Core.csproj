@@ -14,12 +14,18 @@
         <GenerateAssemblyTitleAttribute>false</GenerateAssemblyTitleAttribute>
         <GenerateAssemblyVersionAttribute>false</GenerateAssemblyVersionAttribute>
         <Nullable>annotations</Nullable>
-        <CodeGenDir>$(SolutionDir)artifacts\$(AssemblyName)\codegen\</CodeGenDir>
-        <AutoImplement>$(SolutionDir)artifacts\AutoImplement.Tool\bin\$(Configuration)\$(TargetFramework)\AutoImplement.Tool</AutoImplement>
+        <RepoRoot Condition="'$(SolutionDir)' != ''">$(SolutionDir)</RepoRoot>
+        <RepoRoot Condition="'$(SolutionDir)' == ''">$(MSBuildThisFileDirectory)..\..\</RepoRoot>
+        <CodeGenDir>$(RepoRoot)artifacts\$(AssemblyName)\codegen\</CodeGenDir>
+        <AutoImplement>$(RepoRoot)artifacts\AutoImplement.Tool\bin\$(Configuration)\$(TargetFramework)\AutoImplement.Tool</AutoImplement>
         <Platforms>AnyCPU</Platforms>
     </PropertyGroup>
     <ItemGroup>
-        <Compile Include="$(SolutionDir)src\SharedAssemblyInfo.cs" />
+        <Compile Remove="artifacts\**\*.cs" />
+        <EmbeddedResource Remove="artifacts\**\*" />
+        <None Remove="artifacts\**\*" />
+
+        <Compile Include="$(RepoRoot)src\SharedAssemblyInfo.cs" />
     </ItemGroup>
     <ItemGroup>
         <None Include="Models\Code\default.axve.axpe.bpee.toml">

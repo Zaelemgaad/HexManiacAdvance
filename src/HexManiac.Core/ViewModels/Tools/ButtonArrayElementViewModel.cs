@@ -113,6 +113,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
          var allMaps = AllMapsModel.Create(mapEditor.ViewPort.Model);
          for (int bankIndex = 0; bankIndex < allMaps.Count; bankIndex++) {
             var bank = allMaps[bankIndex];
+            if (bank == null) continue;
             for (int mapIndex = 0; mapIndex < bank.Count; mapIndex++) {
                var map = bank[mapIndex];
                if (map is null) continue;
@@ -143,10 +144,16 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
          var isMapNameTable = tableName == HardcodeTablesModel.MapNameTable;
          for (int bankIndex = 0; bankIndex < allMaps.Count; bankIndex++) {
             var bank = allMaps[bankIndex];
+            if (bank == null) continue;
             for (int mapIndex = 0; mapIndex < bank.Count; mapIndex++) {
                var map = bank[mapIndex];
                if (map == null) continue;
-               foreach (var ev in map.Events.Objects.Concat<IScriptEventModel>(map.Events.Scripts)) {
+               var events = map.Events;
+               if (events == null) continue;
+               var objects = events.Objects ?? new List<ObjectEventModel>();
+               var scripts = events.Scripts ?? new List<ScriptEventModel>();
+               var signposts = events.Signposts ?? new List<SignpostEventModel>();
+               foreach (var ev in objects.Concat<IScriptEventModel>(scripts)) {
                   if (ev is SignpostEventModel sp && !sp.HasScript) continue;
                   if (cancel) yield break;
                   var spots = Flags.GetAllScriptSpots(model, parser, new[] { ev.ScriptAddress }, filter.ToArray());
@@ -173,7 +180,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
                   }
                }
                if (isItemTable) {
-                  foreach (var ev in map.Events.Signposts) {
+                  foreach (var ev in signposts) {
                      if (cancel) yield break;
                      if (ev.IsHiddenItem && ev.ItemValue == index) {
                         var button = new GotoMapButton(mapEditor, this, bankIndex, mapIndex, ev);

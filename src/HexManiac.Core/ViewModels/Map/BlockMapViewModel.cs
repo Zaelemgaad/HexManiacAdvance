@@ -338,6 +338,11 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       public ObservableCollection<string> SortedAvailableNames {
          get {
             if (sortedAvailableNames != null) return sortedAvailableNames;
+            var knownMaps = HackMapCompatibility.GetKnownMaps(model);
+            if (knownMaps?.Count > 0) {
+               sortedAvailableNames = new(knownMaps.Select(map => map.DisplayName));
+               return sortedAvailableNames;
+            }
             sortedAvailableNames = new(AvailableNames.OrderBy(name => name));
             return sortedAvailableNames;
          }
@@ -372,18 +377,38 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       }
 
       public int GotoNameIndex {
-         get => SortedAvailableNames.IndexOf(AvailableNames[SelectedNameIndex]);
+         get {
+            var knownMaps = HackMapCompatibility.GetKnownMaps(model);
+            if (knownMaps?.Count > 0) {
+               for (int i = 0; i < knownMaps.Count; i++) {
+                  if (knownMaps[i].MapId == MapID) return i;
+               }
+
+               return -1;
+            }
+
+            return SortedAvailableNames.IndexOf(AvailableNames[SelectedNameIndex]);
+         }
          set {
+            var knownMaps = HackMapCompatibility.GetKnownMaps(model);
+            if (knownMaps?.Count > 0) {
+               if (!value.InRange(0, knownMaps.Count)) return;
+               var knownMap = knownMaps[value];
+               viewPort.Goto.Execute($"maps.bank{knownMap.Group}.{knownMap.DisplayName}");
+               return;
+            }
+
             if (!value.InRange(0, SortedAvailableNames.Count)) return;
             var name = sortedAvailableNames[value];
-            // find the first map with that name
             var tableIndex = availableNames.IndexOf(name);
-            var mapWithName = AllMapsModel.Create(model).SelectMany(bank => bank).FirstOrDefault(map => map.NameIndex == tableIndex);
+            var mapWithName = MapSelectionHeuristics.ChooseBestMap(
+               AllMapsModel.Create(model).SelectMany(bank => bank).Where(map => map.NameIndex == tableIndex)
+            );
             if (mapWithName == null) {
                viewPort.RaiseError($"Could not find a map named {name}");
             } else {
-               name = MapIDToText(model, mapWithName.Group, mapWithName.Map);
-               viewPort.Goto.Execute($"maps.bank{mapWithName.Group}.{name}");
+                name = MapIDToText(model, mapWithName.Group, mapWithName.Map);
+                viewPort.Goto.Execute($"maps.bank{mapWithName.Group}.{name}");
             }
          }
       }
@@ -522,8 +547,8 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          Transparent = -1;
          var mapModel = GetMapModel();
          RefreshMapSize();
-         PrimaryTiles = PrimaryBlocks = model.IsFRLG() ? 640 : 512;
-         PrimaryPalettes = model.IsFRLG() ? 7 : 6;
+         PrimaryTiles = PrimaryBlocks = HackMapCompatibility.GetPrimaryTilesAndBlocks(model);
+         PrimaryPalettes = HackMapCompatibility.GetPrimaryPaletteCount(model);
 
          (LeftEdge, TopEdge) = (-PixelWidth / 2, -PixelHeight / 2);
 
@@ -1630,18 +1655,14 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       #region Work Methods
 
       private IEnumerable<MapModel> GetAllMaps() {
-         var banks = model.GetTableModel(HardcodeTablesModel.MapBankTable);
+         var banks = AllMapsModel.Create(model, tokenFactory);
          for (int i = 0; i < banks.Count; i++) {
             var bank = banks[i];
             if (bank == null) continue;
-            var maps = bank.GetSubTable("maps");
-            for (int j = 0; j < maps.Count; j++) {
-               var mapList = maps[j];
-               if (mapList == null) continue;
-               var mapTable = mapList.GetSubTable("map");
-               if (mapTable == null) continue;
-               var map = mapTable[0];
-               yield return new(map, i, j);
+            for (int j = 0; j < bank.Count; j++) {
+               var map = bank[j];
+               if (map == null) continue;
+               yield return map;
             }
          }
       }
@@ -2475,6 +2496,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          return GetConnections(map, group, this.map);
       }
       public static IReadOnlyList<ConnectionModel> GetConnections(ModelArrayElement map, int bankNum, int mapNum) {
+         const int SafeConnectionLimit = 32;
          if (map == null) return null;
          var connectionsAndCountTable = map.GetSubTable("connections");
          var list = new List<ConnectionModel>();
@@ -2484,8 +2506,40 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          if (count == 0) return list;
          var connections = connectionsAndCount.GetSubTable("connections");
          if (connections == null) return new ConnectionModel[0];
-         for (int i = 0; i < count; i++) list.Add(new(connections[i], bankNum, mapNum));
+         var bankCount = AllMapsModel.Create(map.Model).Count;
+         var safeCount = Math.Min(Math.Max(count, 0), Math.Min(connections.Count, SafeConnectionLimit));
+         for (int i = 0; i < safeCount; i++) {
+            var connection = connections[i];
+            if (!TryReadConnectionInfo(connection, bankNum, mapNum, bankCount, out _, out _, out _)) continue;
+            list.Add(new(connection, bankNum, mapNum));
+         }
          return list;
+      }
+
+      private static bool TryReadConnectionInfo(ModelArrayElement connection, int sourceGroup, int sourceMap, int bankCount, out MapDirection direction, out int mapGroup, out int mapNum) {
+         direction = MapDirection.None;
+         mapGroup = -1;
+         mapNum = -1;
+         if (connection == null) return false;
+
+         try {
+            direction = (MapDirection)connection.GetValue("direction");
+            mapGroup = connection.GetValue("mapGroup");
+            mapNum = connection.GetValue("mapNum");
+         } catch {
+            return false;
+         }
+
+         if (!Enum.IsDefined(typeof(MapDirection), direction) || direction == MapDirection.None) return false;
+         if (mapNum < 0) return false;
+         if (!HackMapCompatibility.TryResolveConnectionTarget(connection.Model, sourceGroup, sourceMap, mapGroup, mapNum, out mapGroup, out mapNum)) return false;
+         if (mapGroup < 0 || mapGroup >= bankCount) return false;
+
+         var banks = AllMapsModel.Create(connection.Model, () => connection.Token);
+         var bank = banks[mapGroup];
+         if (bank == null || mapNum >= bank.Count) return false;
+
+         return true;
       }
 
       private IPixelViewModel defaultOverworldSprite;
@@ -2556,7 +2610,15 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          var height = layout.HasField("borderheight") ? layout.GetValue("borderheight") : 2;
          var (east, west) = (width, width);
          var (north, south) = (height, height);
-         var directions = connections.Select(c => c.Direction).ToList();
+         var directions = new List<MapDirection>();
+         foreach (var connection in connections) {
+            try {
+               directions.Add(connection.Direction);
+            } catch {
+               // Some hacks carry sparse or corrupt connection rows. Ignore the
+               // bad row so the map can still render and edit.
+            }
+         }
          if (directions.Contains(MapDirection.Down)) south = 0;
          if (directions.Contains(MapDirection.Up)) north = 0;
          if (directions.Contains(MapDirection.Left)) west = 0;
@@ -2720,6 +2782,8 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       }
 
       public static string MapIDToText(IDataModel model, int group, int map) {
+         if (HackMapCompatibility.TryGetKnownMapName(model, group, map, out var knownName)) return knownName;
+
          var offset = model.IsFRLG() ? 0x58 : 0;
 
          var mapBanks = new ModelTable(model, model.GetTable(HardcodeTablesModel.MapBankTable).Start);
@@ -2854,12 +2918,22 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       }
 
       public int MapGroup {
-         get => connection.GetValue("mapGroup");
+         get {
+            var rawGroup = connection.GetValue("mapGroup");
+            var rawMap = connection.GetValue("mapNum");
+            if (HackMapCompatibility.TryResolveConnectionTarget(Model, sourceGroup, sourceMap, rawGroup, rawMap, out var resolvedGroup, out _)) return resolvedGroup;
+            return rawGroup;
+         }
          set => connection.SetValue("mapGroup", value);
       }
 
       public int MapNum {
-         get => connection.GetValue("mapNum");
+         get {
+            var rawGroup = connection.GetValue("mapGroup");
+            var rawMap = connection.GetValue("mapNum");
+            if (HackMapCompatibility.TryResolveConnectionTarget(Model, sourceGroup, sourceMap, rawGroup, rawMap, out _, out var resolvedMap)) return resolvedMap;
+            return rawMap;
+         }
          set => connection.SetValue("mapNum", value);
       }
 

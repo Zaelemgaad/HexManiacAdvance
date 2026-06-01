@@ -356,6 +356,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          var trainerID = model.ReadMultiByteValue(address + 2, 2);
          if (trainerID < 0) return null;
          var trainers = model.GetTableModel(HardcodeTablesModel.TrainerTableName, null);
+         if (trainers == null) return null;
          if (trainerID >= trainers.Count) return null;
 
          var beforePointer = address + 6;

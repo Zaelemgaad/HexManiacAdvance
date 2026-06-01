@@ -9,8 +9,27 @@ using System.Linq;
 
 namespace HavenSoft.HexManiac.Core.Models.Map {
 
-   public record AllMapsModel(ModelTable Table) : IEnumerable<MapBankModel> {
-      public static AllMapsModel Create(IDataModel model, Func<ModelDelta> tokenFactory = null) => new(model.GetTableModel("data.maps.banks", tokenFactory));
+   public record AllMapsModel(
+      ModelTable Table,
+      IReadOnlyDictionary<int, IReadOnlySet<int>>? KnownMapsByGroup = null,
+      int? GroupCountOverride = null
+   ) : IEnumerable<MapBankModel> {
+      public static AllMapsModel Create(IDataModel model, Func<ModelDelta> tokenFactory = null) {
+         var table = model.GetTableModel("data.maps.banks", tokenFactory);
+         var knownMaps = HackMapCompatibility.GetKnownMaps(model);
+         if (knownMaps?.Count > 0) {
+            var knownMapsByGroup = knownMaps
+               .GroupBy(map => map.Group)
+               .ToDictionary(
+                  group => group.Key,
+                  group => (IReadOnlySet<int>)group.Select(map => map.Map).ToHashSet()
+               );
+            var groupCountOverride = knownMapsByGroup.Keys.Max() + 1;
+            return new(table, knownMapsByGroup, groupCountOverride);
+         }
+
+         return new(table);
+      }
 
       public IEnumerator<MapBankModel> GetEnumerator() => Enumerate().GetEnumerator();
 
@@ -18,33 +37,53 @@ namespace HavenSoft.HexManiac.Core.Models.Map {
 
       public MapBankModel? this[int index] {
          get {
+            if (index < 0 || index >= Count) return null;
+            if (index >= Table.Count) return null;
+            if (KnownMapsByGroup != null && !KnownMapsByGroup.ContainsKey(index)) return null;
             var bank = Table[index].GetSubTable("maps");
             if (bank == null) return null;
-            return new MapBankModel(bank, index);
+            IReadOnlySet<int>? knownMaps = null;
+            if (KnownMapsByGroup != null) KnownMapsByGroup.TryGetValue(index, out knownMaps);
+            var countOverride = knownMaps?.Count > 0 ? knownMaps.Max() + 1 : bank.Count;
+            return new MapBankModel(bank, index, knownMaps, countOverride);
          }
       }
-      public int Count => Table?.Count ?? 0;
+      public int Count => GroupCountOverride ?? Table?.Count ?? 0;
 
       private IEnumerable<MapBankModel> Enumerate() {
-         for (int i = 0; i < Count; i++) yield return this[i];
+         for (int i = 0; i < Count; i++) {
+            var bank = this[i];
+            if (bank != null) yield return bank;
+         }
       }
    }
 
-   public record MapBankModel(ModelTable Table, int Group) : IEnumerable<MapModel> {
+   public record MapBankModel(
+      ModelTable Table,
+      int Group,
+      IReadOnlySet<int>? KnownMaps = null,
+      int? CountOverride = null
+   ) : IEnumerable<MapModel> {
       public IEnumerator<MapModel> GetEnumerator() => Enumerate().GetEnumerator();
       IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
       public MapModel? this[int index] {
          get {
+            if (index < 0 || index >= Count) return null;
+            if (KnownMaps != null && !KnownMaps.Contains(index)) return null;
+            if (index >= Table.Count) return null;
             var table = Table[index].GetSubTable("map");
             if (table == null) return null;
             return new MapModel(table[0], Group, index);
          }
       }
-      public int Count => Table.Count;
+      public int Count => CountOverride ?? Table.Count;
 
       private IEnumerable<MapModel> Enumerate() {
-         for (int i = 0; i < Count; i++) yield return this[i];
+         for (int i = 0; i < Count; i++) {
+            var map = this[i];
+            if (map != null) yield return map;
+         }
       }
    }
 

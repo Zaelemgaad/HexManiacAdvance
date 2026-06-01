@@ -123,6 +123,14 @@ namespace HavenSoft.HexManiac.Core.Models.Runs {
          if (cachedMapInfo != null) return cachedMapInfo;
          var results = new List<MapInfo>();
          cachedMapInfo = results;
+         var knownMaps = HackMapCompatibility.GetKnownMaps(model);
+         if (knownMaps?.Count > 0) {
+            foreach (var knownMap in knownMaps) {
+               results.Add(new MapInfo(knownMap.Group, knownMap.Map, $"maps.bank{knownMap.Group}.{knownMap.DisplayName}"));
+            }
+            return results;
+         }
+
          var bankTable = model.GetTable(HardcodeTablesModel.MapBankTable);
          if (bankTable == null) return results;
          var banks = new ModelTable(model, bankTable.Start, null, bankTable);

@@ -1,5 +1,6 @@
 ﻿using HavenSoft.HexManiac.Core.Models;
 using HavenSoft.HexManiac.Core.Models.Runs;
+using HavenSoft.HexManiac.Core.Models.Map;
 using HavenSoft.HexManiac.Core.ViewModels.DataFormats;
 using HavenSoft.HexManiac.Core.ViewModels.Images;
 using HavenSoft.HexManiac.Core.ViewModels.Map;
@@ -355,6 +356,15 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
 
          var allMaps = model.CurrentCacheScope?.GetAllMaps();
          var results = allMaps?.Where(map => map.Name.MatchesPartial(text) && map.Name.SkipCount(text) <= text.Length).ToList() ?? new();
+         if (results.Count > 0) {
+            var allMapModels = AllMapsModel.Create(model);
+            results = results.Where(result => {
+               if (result.Group < 0 || result.Group >= allMapModels.Count) return false;
+               var bank = allMapModels[result.Group];
+               if (bank == null || result.Map < 0 || result.Map >= bank.Count) return false;
+               return MapSelectionHeuristics.IsUsableMap(bank[result.Map]);
+            }).ToList();
+         }
          var lower = text.ToLower();
          foreach (var result in results) {
             if (result.Name.ToLower() == lower) return new() { result };

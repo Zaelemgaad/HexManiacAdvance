@@ -620,9 +620,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
          }
          var fileSystem = viewPort.MapEditor.FileSystem;
          try {
-            (var image, var width) = fileSystem.LoadImage(fullPath);
-            if (image == null) return new ErrorInfo($"Unable to load image {fullPath}.");
-            ImportSpriteAndPalette(fileSystem, image, width, import);
+            TryImportFromFile(fileSystem, fullPath, import);
             return ErrorInfo.NoError;
          } catch (IOException io) {
             return new ErrorInfo(io.Message);
@@ -632,14 +630,27 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
       public ErrorInfo TryImport(IFileSystem fileSystem, string currentDirectory, int address, string filePath, ImportType importType) {
          try {
             var path = Path.Combine(currentDirectory, filePath);
-            (var image, var width) = fileSystem.LoadImage(path);
-            if (image == null) return new ErrorInfo($"Unable to load image {path}.");
             SpriteAddress = address;
-            ImportSpriteAndPalette(fileSystem, image, width, importType);
+            TryImportFromFile(fileSystem, path, importType);
             return ErrorInfo.NoError;
          } catch (IOException io) {
             return new ErrorInfo(io.Message);
          }
+      }
+
+      private void TryImportFromFile(IFileSystem fileSystem, string fullPath, ImportType importType) {
+         var paletteRun = model.GetNextRun(paletteAddress) as IPaletteRun;
+         var indexedPath = fullPath;
+         if (paletteRun != null &&
+            fileSystem.TryLoadIndexedImage(ref indexedPath, out var pixels, out var palette) &&
+            palette?.Count <= paletteRun.Pages * 16) {
+            ImportSpriteAndPalette(fileSystem, pixels, palette, importType);
+            return;
+         }
+
+         (var image, var width) = fileSystem.LoadImage(fullPath);
+         if (image == null) throw new IOException($"Unable to load image {fullPath}.");
+         ImportSpriteAndPalette(fileSystem, image, width, importType);
       }
 
       public ErrorInfo Export(IFileSystem fileSystem, string currentDirectory, int address, string filePath) {

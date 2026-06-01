@@ -440,6 +440,11 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
       private StubCommand toggleShowAutomationPanelCommand;
       public ICommand ToggleShowAutomationPanelCommand => StubCommand(ref toggleShowAutomationPanelCommand, () => ShowAutomationPanel = !ShowAutomationPanel);
 
+      private bool showNavigator = true;
+      public bool ShowNavigator { get => showNavigator; set => Set(ref showNavigator, value); }
+      private StubCommand toggleNavigatorCommand;
+      public ICommand ToggleNavigatorCommand => StubCommand(ref toggleNavigatorCommand, () => ShowNavigator = !ShowNavigator);
+
       public PythonTool PythonTool { get; }
 
       public Singletons Singletons { get; }
@@ -524,6 +529,10 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          QuickEditsExpansion = expansionUtils.Select(edit => new EditItemWrapper(edit)).ToList();
          QuickEditsMisc = new List<IQuickEditItem> {
             new RomOverview(),
+            new ExportRomBundle(fileSystem),
+            new ImportPokemonGraphicsBundle(fileSystem),
+            new SetSimpleUiMode(this, true),
+            new SetSimpleUiMode(this, false),
             new DecapNames(),
             new ApplyCFRUPatch { Editor = this },
          };
@@ -556,24 +565,24 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          closeAll = CreateWrapperForAll(tab => tab.Close);
 
          forwardExecuteChangeNotifications = new Dictionary<Func<ITabContent, ICommand>, EventHandler> {
-            { tab => tab.Copy, (sender, e) => copy.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.DeepCopy, (sender, e) => deepCopy.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.Diff, (sender, e) => diffSinceLastSave.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.Clear, (sender, e) => delete.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.SelectAll, (sender, e) => selectAll.CanExecuteChanged.Invoke(this,e) },
-            { tab => tab.Save, (sender, e) => save.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.SaveAs, (sender, e) => saveAs.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.ExportBackup, (sender, e) => exportBackup.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.Close, (sender, e) => close.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.Undo, (sender, e) => workDispatcher.DispatchWork(() => undo.CanExecuteChanged.Invoke(this, e)) }, // refreshing undo from the background thread isn't allowed
-            { tab => tab.Redo, (sender, e) => redo.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.Back, (sender, e) => back.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.Forward, (sender, e) => forward.CanExecuteChanged.Invoke(this, e) },
-            { tab => tab.ResetAlignment, (sender, e) => resetAlignment.CanExecuteChanged.Invoke(this, e) },
-            { tab => (tab as ViewPort)?.Shortcuts.DisplayAsText, (sender, e) => displayAsText.RaiseCanExecuteChanged() },
-            { tab => (tab as ViewPort)?.Shortcuts.DisplayAsEventScript, (sender, e) => displayAsEventScript.RaiseCanExecuteChanged() },
-            { tab => (tab as ViewPort)?.Shortcuts.DisplayAsSprite, (sender, e) => displayAsSprite.RaiseCanExecuteChanged() },
-            { tab => (tab as ViewPort)?.Shortcuts.DisplayAsColorPalette, (sender, e) => displayAsColorPalette.RaiseCanExecuteChanged() },
+            { tab => tab.Copy, (sender, e) => RaiseCanExecuteChangedOnUIThread(copy, this, e) },
+            { tab => tab.DeepCopy, (sender, e) => RaiseCanExecuteChangedOnUIThread(deepCopy, this, e) },
+            { tab => tab.Diff, (sender, e) => RaiseCanExecuteChangedOnUIThread(diffSinceLastSave, this, e) },
+            { tab => tab.Clear, (sender, e) => RaiseCanExecuteChangedOnUIThread(delete, this, e) },
+            { tab => tab.SelectAll, (sender, e) => RaiseCanExecuteChangedOnUIThread(selectAll, this, e) },
+            { tab => tab.Save, (sender, e) => RaiseCanExecuteChangedOnUIThread(save, this, e) },
+            { tab => tab.SaveAs, (sender, e) => RaiseCanExecuteChangedOnUIThread(saveAs, this, e) },
+            { tab => tab.ExportBackup, (sender, e) => RaiseCanExecuteChangedOnUIThread(exportBackup, this, e) },
+            { tab => tab.Close, (sender, e) => RaiseCanExecuteChangedOnUIThread(close, this, e) },
+            { tab => tab.Undo, (sender, e) => RaiseCanExecuteChangedOnUIThread(undo, this, e) },
+            { tab => tab.Redo, (sender, e) => RaiseCanExecuteChangedOnUIThread(redo, this, e) },
+            { tab => tab.Back, (sender, e) => RaiseCanExecuteChangedOnUIThread(back, this, e) },
+            { tab => tab.Forward, (sender, e) => RaiseCanExecuteChangedOnUIThread(forward, this, e) },
+            { tab => tab.ResetAlignment, (sender, e) => RaiseCanExecuteChangedOnUIThread(resetAlignment, this, e) },
+            { tab => (tab as ViewPort)?.Shortcuts.DisplayAsText, (sender, e) => RaiseCanExecuteChangedOnUIThread(displayAsText) },
+            { tab => (tab as ViewPort)?.Shortcuts.DisplayAsEventScript, (sender, e) => RaiseCanExecuteChangedOnUIThread(displayAsEventScript) },
+            { tab => (tab as ViewPort)?.Shortcuts.DisplayAsSprite, (sender, e) => RaiseCanExecuteChangedOnUIThread(displayAsSprite) },
+            { tab => (tab as ViewPort)?.Shortcuts.DisplayAsColorPalette, (sender, e) => RaiseCanExecuteChangedOnUIThread(displayAsColorPalette) },
          };
 
          Theme = new Theme(metadata);
@@ -1499,7 +1508,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          AdjustNotificationsFromCurrentTab(remove);
          return new StubDisposable {
             Dispose = () => {
-               commandsToRefreshOnTabChange.ForEach(command => command.CanExecuteChanged.Invoke(command, EventArgs.Empty));
+               commandsToRefreshOnTabChange.ForEach(command => RaiseCanExecuteChangedOnUIThread(command, command, EventArgs.Empty));
                AdjustNotificationsFromCurrentTab(add);
                withinNotListeningScope = false;
             }
@@ -1507,6 +1516,13 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
       }
 
       private void RaiseSaveAllCanExecuteChanged(object sender, EventArgs e) => workDispatcher.BlockOnUIWork(() => saveAll.CanExecuteChanged.Invoke(this, e));
+
+      private void RaiseCanExecuteChangedOnUIThread(StubCommand command) => RaiseCanExecuteChangedOnUIThread(command, command, EventArgs.Empty);
+
+      private void RaiseCanExecuteChangedOnUIThread(StubCommand command, object sender, EventArgs e) {
+         if (command == null) return;
+         workDispatcher.BlockOnUIWork(() => command.CanExecuteChanged.Invoke(sender, e));
+      }
 
       private void ExecuteCopyAlignedAddress(IFileSystem fileSystem) {
          if (!(SelectedTab is ViewPort currentTab)) {
