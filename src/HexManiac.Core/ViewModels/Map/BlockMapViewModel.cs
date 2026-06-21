@@ -622,6 +622,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
             TopEdge = other.TopEdge;
             ZIndex = other.ZIndex;
             IsSelected = other.IsSelected;
+            ShowEvents = other.ShowEvents;
             return true;
          }
          return false;

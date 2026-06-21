@@ -177,6 +177,56 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
          history?.ChangeCompleted();
       }
 
+      public bool SyncColorOrderTo(IReadOnlyList<short> referenceColors, bool preserveFirstColor = true) {
+         if (referenceColors == null || referenceColors.Count != Elements.Count || !CanEditColors) return false;
+
+         var currentColors = Elements.Select(e => e.Color).ToList();
+         var order = CreateColorSyncOrder(currentColors, referenceColors, preserveFirstColor);
+         if (order.Count != currentColors.Count || order.Count.Range().All(i => order[i] == i)) return false;
+
+         SetContents(order.Select(i => currentColors[i]).ToList());
+         PushColorsToModel();
+         history?.ChangeCompleted();
+         return true;
+      }
+
+      private static IReadOnlyList<int> CreateColorSyncOrder(IReadOnlyList<short> currentColors, IReadOnlyList<short> referenceColors, bool preserveFirstColor) {
+         var order = Enumerable.Repeat(-1, currentColors.Count).ToArray();
+         var usedCurrent = new bool[currentColors.Count];
+         var usedReference = new bool[referenceColors.Count];
+
+         if (preserveFirstColor && currentColors.Count > 0) {
+            order[0] = 0;
+            usedCurrent[0] = true;
+            usedReference[0] = true;
+         }
+
+         var pairs = new List<(int referenceIndex, int currentIndex, double distance)>();
+         for (int referenceIndex = 0; referenceIndex < referenceColors.Count; referenceIndex++) {
+            if (usedReference[referenceIndex]) continue;
+            for (int currentIndex = 0; currentIndex < currentColors.Count; currentIndex++) {
+               if (usedCurrent[currentIndex]) continue;
+               pairs.Add((referenceIndex, currentIndex, WeightedPalette.Distance(currentColors[currentIndex], referenceColors[referenceIndex])));
+            }
+         }
+
+         foreach (var pair in pairs.OrderBy(pair => pair.distance).ThenBy(pair => pair.referenceIndex).ThenBy(pair => pair.currentIndex)) {
+            if (usedReference[pair.referenceIndex] || usedCurrent[pair.currentIndex]) continue;
+            order[pair.referenceIndex] = pair.currentIndex;
+            usedReference[pair.referenceIndex] = true;
+            usedCurrent[pair.currentIndex] = true;
+         }
+
+         for (int referenceIndex = 0; referenceIndex < order.Length; referenceIndex++) {
+            if (order[referenceIndex] >= 0) continue;
+            var currentIndex = currentColors.Count.Range().First(i => !usedCurrent[i]);
+            order[referenceIndex] = currentIndex;
+            usedCurrent[currentIndex] = true;
+         }
+
+         return order;
+      }
+
       public void SetContents(IReadOnlyList<short> colors) {
          var (left, right) = (Math.Min(SelectionStart, SelectionEnd), Math.Max(SelectionStart, SelectionEnd));
          var toAdd = colors.Count.Range().Select(i => new SelectableColor { Color = colors[i], Index = i, Selected = left <= i && i <= right }).ToList();

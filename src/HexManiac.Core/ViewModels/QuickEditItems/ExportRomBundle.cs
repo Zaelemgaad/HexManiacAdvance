@@ -176,7 +176,8 @@ namespace HavenSoft.HexManiac.Core.ViewModels.QuickEditItems {
          var info = new List<string> {
             $"ROM: {vp.FullFileName}",
             $"GameCode: {vp.Model.GetGameCode()}",
-            $"Version: {vp.Singletons.MetadataInfo.VersionNumber}",
+            $"Version: {vp.Singletons.MetadataInfo.DisplayVersion}",
+            $"BaseVersion: {vp.Singletons.MetadataInfo.VersionNumber}",
             $"Exported: {DateTime.Now:yyyy-MM-dd HH:mm:ss}",
             $"Mode: {mode switch { 0 => "Recommended", 1 => "Toolchain", 2 => "Graphics Only", 3 => "Data Only", _ => "Unknown" }}",
             $"ROM Size: {vp.Model.Count} bytes",

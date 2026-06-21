@@ -16,6 +16,7 @@
       <KeyBinding Key="N" Modifiers="Ctrl" Command="{Binding New}" />
       <KeyBinding Key="O" Modifiers="Ctrl" Command="{Binding Open}" />
       <KeyBinding Key="T" Modifiers="Ctrl" Command="{Binding DuplicateCurrentTab}" />
+      <KeyBinding Key="T" Modifiers="Ctrl+Shift" Command="{Binding ToggleSplitTabsCommand}" />
       <KeyBinding Key="S" Modifiers="Ctrl" Command="{Binding Save}" />
       <KeyBinding Key="S" Modifiers="Ctrl+Shift" Command="{Binding SaveAs}" />
       <KeyBinding Key="A" Modifiers="Ctrl+Shift" Command="{Binding SaveAll}" />
@@ -104,6 +105,7 @@
                         </Style>
                      </MenuItem.ItemContainerStyle>
                   </MenuItem>
+                  <MenuItem Header="Set ROMs Folder..." Command="{Binding SetRomFolder}"/>
                   <MenuItem Header="Duplicate Current Tab" Command="{Binding DuplicateCurrentTab}" InputGestureText="Ctrl+T"/>
                   <Separator />
                   <MenuItem Header="_Save" Command="{Binding Save}" InputGestureText="Ctrl+S">
@@ -253,6 +255,7 @@
                      </MenuItem.CommandParameter>
                   </MenuItem>
                   <MenuItem Header="Toggle _Automation Tool" IsCheckable="True" IsChecked="{Binding ShowAutomationPanel}" InputGestureText="Ctrl+R" />
+                  <MenuItem Header="Toggle Split _Tabs" IsCheckable="True" IsChecked="{Binding ShowSplitTabs}" IsEnabled="{Binding CanShowSplitTabs}" InputGestureText="Ctrl+Shift+T" />
                   <Separator/>
                   <MenuItem Header="_Spartan Mode" IsCheckable="True" IsChecked="{Binding SpartanMode}">
                      <MenuItem.ToolTip>
@@ -589,6 +592,11 @@
                   <TextBlock Text="Nav" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"/>
                </ToggleButton.Content>
             </ToggleButton>
+            <ToggleButton IsChecked="{Binding ShowSplitTabs}" IsEnabled="{Binding CanShowSplitTabs}" ToolTip="Toggle Split Tabs (Ctrl+Shift+T)">
+               <ToggleButton.Content>
+                  <TextBlock Text="Split" VerticalAlignment="Center" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType={x:Type ToggleButton}}}"/>
+               </ToggleButton.Content>
+            </ToggleButton>
          </StackPanel>
          <Border DockPanel.Dock="Top" Height="1" Background="{DynamicResource Backlight}"/>
          <!-- Navigator Sidebar -->
@@ -600,24 +608,41 @@
                              Foreground="{DynamicResource Primary}" FontSize="12"/>
                </Border>
                <TextBlock DockPanel.Dock="Top" Text="Loading..." HorizontalAlignment="Center"
-                          Margin="0,10,0,0" Foreground="{DynamicResource Secondary}"
-                          Visibility="{Binding GotoViewModel.Loading, Converter={StaticResource BoolToVisibility}}"/>
+                          Margin="0,10,0,0" Foreground="{DynamicResource Secondary}">
+                  <TextBlock.Style>
+                     <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                           <MultiDataTrigger>
+                              <MultiDataTrigger.Conditions>
+                                 <Condition Binding="{Binding ShowEditorNavigator}" Value="True"/>
+                                 <Condition Binding="{Binding GotoViewModel.Loading}" Value="True"/>
+                              </MultiDataTrigger.Conditions>
+                              <Setter Property="Visibility" Value="Visible"/>
+                           </MultiDataTrigger>
+                        </Style.Triggers>
+                     </Style>
+                  </TextBlock.Style>
+               </TextBlock>
                <ScrollViewer VerticalScrollBarVisibility="Auto">
                   <StackPanel>
+                     <ItemsControl ItemsSource="{Binding PortableRomFileViewModels}"
+                                   Visibility="{Binding ShowPortableRomNavigator, Converter={StaticResource BoolToVisibility}}">
+                        <ItemsControl.ItemTemplate>
+                           <DataTemplate>
+                              <TextBlock Margin="8,1,4,1" ToolTip="{Binding LongName}" TextWrapping="Wrap">
+                                 <Hyperlink Command="{Binding Open}" Foreground="{DynamicResource Accent}">
+                                    <Run Text="{Binding ShortName, Mode=OneWay}"/>
+                                 </Hyperlink>
+                              </TextBlock>
+                           </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                     </ItemsControl>
                      <TextBlock TextWrapping="Wrap" Margin="8" Foreground="{DynamicResource Secondary}"
-                                TextAlignment="Center" Text="Open a ROM to browse editors.">
-                        <TextBlock.Style>
-                           <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
-                              <Setter Property="Visibility" Value="Collapsed"/>
-                              <Style.Triggers>
-                                 <DataTrigger Binding="{Binding GotoViewModel.Shortcuts.Count}" Value="0">
-                                    <Setter Property="Visibility" Value="Visible"/>
-                                 </DataTrigger>
-                              </Style.Triggers>
-                           </Style>
-                        </TextBlock.Style>
-                     </TextBlock>
-                     <ItemsControl ItemsSource="{Binding GotoViewModel.Shortcuts}">
+                                TextAlignment="Center" Text="Open a ROM to browse editors."
+                                Visibility="{Binding ShowOpenRomPrompt, Converter={StaticResource BoolToVisibility}}"/>
+                     <ItemsControl ItemsSource="{Binding GotoViewModel.Shortcuts}"
+                                   Visibility="{Binding ShowEditorNavigator, Converter={StaticResource BoolToVisibility}}">
                         <ItemsControl.ItemTemplate>
                            <DataTemplate>
                               <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
@@ -656,6 +681,8 @@
             <Grid Name="TabContainer">
                <Grid.ColumnDefinitions>
                   <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="0"/>
+                  <ColumnDefinition Width="0"/>
                   <ColumnDefinition Width="0"/>
                   <ColumnDefinition Width="0"/>
                </Grid.ColumnDefinitions>
@@ -742,8 +769,18 @@
                      </DataTemplate>
                   </TabControl.ContentTemplate>
                </TabControl>
-               <GridSplitter Name="PythonToolSplitter" Grid.Column="1" HorizontalAlignment="Stretch" Background="{DynamicResource Backlight}" Width="4"/>
-               <DockPanel Grid.Column="2">
+               <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="{DynamicResource Backlight}" Width="4"
+                             Visibility="{Binding ShowSplitTabs, Converter={StaticResource BoolToVisibility}}"/>
+               <TabControl Name="SecondaryTabs" Grid.Column="2" ItemsSource="{Binding}" SelectedIndex="{Binding SecondarySelectedIndex}"
+                           ItemTemplate="{Binding ElementName=Tabs, Path=ItemTemplate}"
+                           ContentTemplate="{Binding ElementName=Tabs, Path=ContentTemplate}"
+                           Visibility="{Binding ShowSplitTabs, Converter={StaticResource BoolToVisibility}}">
+                  <TabControl.InputBindings>
+                     <KeyBinding Key="Esc" Command="{Binding HideSearchControls}"/>
+                  </TabControl.InputBindings>
+               </TabControl>
+               <GridSplitter Name="PythonToolSplitter" Grid.Column="3" HorizontalAlignment="Stretch" Background="{DynamicResource Backlight}" Width="4"/>
+               <DockPanel Grid.Column="4">
                   <hsg3hv:PythonPanel x:Name="PythonTool" DataContext="{Binding PythonTool}"/>
                </DockPanel>
             </Grid>
@@ -780,7 +817,22 @@
                         </Button>
                      </Grid>
                      <Grid>
-                        <TextBlock Text="Loading..." FontSize="20" Foreground="{StaticResource Secondary}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="{Binding GotoViewModel.Loading, Converter={StaticResource BoolToVisibility}}"/>
+                        <TextBlock Text="Loading..." FontSize="20" Foreground="{StaticResource Secondary}" HorizontalAlignment="Center" VerticalAlignment="Center">
+                           <TextBlock.Style>
+                              <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                 <Setter Property="Visibility" Value="Collapsed"/>
+                                 <Style.Triggers>
+                                    <MultiDataTrigger>
+                                       <MultiDataTrigger.Conditions>
+                                          <Condition Binding="{Binding ShowEditorNavigator}" Value="True"/>
+                                          <Condition Binding="{Binding GotoViewModel.Loading}" Value="True"/>
+                                       </MultiDataTrigger.Conditions>
+                                       <Setter Property="Visibility" Value="Visible"/>
+                                    </MultiDataTrigger>
+                                 </Style.Triggers>
+                              </Style>
+                           </TextBlock.Style>
+                        </TextBlock>
                         <ItemsControl ItemsSource="{Binding GotoViewModel.Shortcuts}" HorizontalAlignment="Center">
                            <ItemsControl.ItemsPanel>
                               <ItemsPanelTemplate>

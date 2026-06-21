@@ -103,7 +103,13 @@ namespace HavenSoft.HexManiac.Core.Models {
          MoveTutors = "data.pokemon.moves.tutors",
          TutorCompatibility = "data.pokemon.moves.tutorcompatibility";
 
+      private const int RomBase = 0x08000000;
+      private const int HeartNSoulNativeBankTable = 0xF39740;
+      private const int HeartNSoulMapNameTable = 0x96DB40;
+      private const int HeartNSoulLayoutTable = 0xF31258;
+
       private readonly string gameCode;
+      private readonly bool isHeartNSoul;
 
       /// <summary>
       /// The first 0x100 bytes of the GBA rom is always the header.
@@ -117,6 +123,7 @@ namespace HavenSoft.HexManiac.Core.Models {
 
       public HardcodeTablesModel(Singletons singletons, byte[] data, StoredMetadata metadata = null, bool devMode = false) : base(data, metadata, singletons, devMode) {
          gameCode = this.GetGameCode();
+         isHeartNSoul = gameCode == Emerald && GetIsHeartNSoul(data);
          if (metadata != null && !metadata.IsEmpty) {
             InitializationWorkload = (singletons?.WorkDispatcher ?? InstantDispatch.Instance).RunBackgroundWork(() => Initialize(metadata));
             return;
@@ -161,9 +168,50 @@ namespace HavenSoft.HexManiac.Core.Models {
                   }
                }
 
+               if (isHeartNSoul) ApplyHeartNSoulEarlyMetadata();
                ResolveConflicts();
             }
          });
+      }
+
+      public static bool GetIsHeartNSoul(IReadOnlyList<byte> data) {
+         if (data == null || data.Count <= HeartNSoulNativeBankTable + 16) return false;
+         if (!IsRomPointer(data, ReadInt32(data, HeartNSoulLayoutTable))) return false;
+         if (!IsRomPointer(data, ReadInt32(data, HeartNSoulMapNameTable + 4))) return false;
+
+         var previous = -1;
+         for (var i = 0; i < 4; i++) {
+            var pointer = ReadInt32(data, HeartNSoulNativeBankTable + i * 4);
+            if (!IsRomPointer(data, pointer)) return false;
+            if (pointer <= previous) return false;
+            previous = pointer;
+         }
+
+         return true;
+      }
+
+      private static bool IsRomPointer(IReadOnlyList<byte> data, int pointer) {
+         var local = pointer - RomBase;
+         return pointer >= RomBase && local >= 0 && local < data.Count;
+      }
+
+      private static int ReadInt32(IReadOnlyList<byte> data, int address) {
+         if (address < 0 || address + 4 > data.Count) return 0;
+         return data[address] | (data[address + 1] << 8) | (data[address + 2] << 16) | (data[address + 3] << 24);
+      }
+
+      private void ApplyHeartNSoulEarlyMetadata() {
+         var anchors = new[] {
+            new StoredAnchor(0x744798, PokemonNameTable, "[name\"\"11]462"),
+            new StoredAnchor(0x745B74, MoveNamesTable, "^[name\"\"13]368"),
+            new StoredAnchor(0x6E1E90, AbilityNamesTable, "[name\"\"13]82"),
+            new StoredAnchor(0x8FE910, ItemsTableName, "[name\"\"13 unused. index: price: holdeffect.holdeffects param. description<\"\"> keyitemvalue. bagkeyitem. pocket.pocketid type.|s=pocket(0=itemtype|1=itemtype|3=itemtype|4=itemtype|5=itemtype) fieldeffect<> battleusage:: battleeffect<> battleextra::]626"),
+            new StoredAnchor(0x73BCCA, TrainerClassNamesTable, "[name\"\"13]80"),
+            new StoredAnchor(0x73C0E8, TrainerTableName, "[structType.trainerStructType class.data.trainers.classes.names introMusicAndGender. sprite. name\"\"12 prizeMoney|=0 item1:data.items.stats item2:data.items.stats item3:data.items.stats item4:data.items.stats doubleBattle::doublebattleflag ai|b[]traineraibits | pokemonCount:: pokemon::|h]862"),
+            new StoredAnchor(0x93BD40, PokemonStatsTable, "[hp. attack. def. speed. spatk. spdef. baseStatTotal|=hp+attack+def+speed+spatk+spdef type1.data.pokemon.type.names type2.data.pokemon.type.names catchRate. baseExp. evs:|t|hp:|atk:|def:|spd:|spatk:|spdef: item1: item2: genderratio.genderratiovalues steps2hatch. basehappiness. growthrate.growthrates egg1.egggroups egg2.egggroups ability1.data.abilities.names ability2.data.abilities.names runrate. dex.|t|color:::.bodycolors|noFlip. padding: extra1:: extra2:: extra3::]data.pokemon.names"),
+            new StoredAnchor(0x937998, MoveDataTable, "[effect.moveeffectoptions power. type.data.pokemon.type.names accuracy. pp. effectAccuracy. target|b[]movetarget priority.|z info|b[]moveinfo unused. unused:]data.pokemon.moves.names"),
+         };
+         this.LoadMetadata(new StoredMetadata(anchors: anchors));
       }
 
       [Conditional("DEBUG")]

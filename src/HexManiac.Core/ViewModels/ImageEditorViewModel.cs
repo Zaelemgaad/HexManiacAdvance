@@ -242,6 +242,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          NotifyPropertyChanged(nameof(PixelHeight));
          Refresh();
          SetupPageOptions();
+         NotifyPaletteSyncChanged();
       }
 
       private void InitializeEditOptions() {
@@ -274,6 +275,90 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
 
          NotifyPropertyChanged(nameof(HasMultipleEditOptions));
          SelectedEditOption = 0;
+         NotifyPaletteSyncChanged();
+      }
+
+      #endregion
+
+      #region Palette Sync
+
+      private StubCommand syncPaletteOrder;
+
+      public ICommand SyncPaletteOrder => StubCommand(ref syncPaletteOrder, ExecuteSyncPaletteOrder, () => CanSyncPaletteOrder);
+
+      public bool CanSyncPaletteOrder {
+         get {
+            var reference = FindPaletteSyncReferenceOption();
+            if (reference == null || Palette == null || !Palette.CanEditColors || Palette.Elements.Count == 0) return false;
+            var referenceColors = ReadPalettePage(reference);
+            return referenceColors != null && referenceColors.Count == Palette.Elements.Count;
+         }
+      }
+
+      private void NotifyPaletteSyncChanged() {
+         NotifyPropertyChanged(nameof(CanSyncPaletteOrder));
+         syncPaletteOrder.RaiseCanExecuteChanged();
+      }
+
+      private void ExecuteSyncPaletteOrder() {
+         var reference = FindPaletteSyncReferenceOption();
+         var referenceColors = ReadPalettePage(reference);
+         if (referenceColors == null || referenceColors.Count != Palette.Elements.Count) {
+            RaiseMessage("No related palette with a matching color count was found.");
+            return;
+         }
+
+         if (!Palette.SyncColorOrderTo(referenceColors)) {
+            RaiseMessage("Palette order already matches the related palette.");
+            return;
+         }
+
+         foreach (var option in EditOptions) option.Refresh();
+         NotifyPaletteSyncChanged();
+         RaiseMessage("Palette order synced with related palette.");
+      }
+
+      private EditOption FindPaletteSyncReferenceOption() {
+         if (EditOptions.Count < 2 || !SelectedEditOption.InRange(0, EditOptions.Count)) return null;
+
+         var current = EditOptions[SelectedEditOption];
+         if (current.PalettePointer == Pointer.NULL) return null;
+
+         bool valid(EditOption option) => option.PalettePointer != Pointer.NULL && option.PalettePointer != current.PalettePointer;
+
+         EditOption search(Func<EditOption, bool> predicate) {
+            for (int i = SelectedEditOption - 1; i >= 0; i--) {
+               if (predicate(EditOptions[i])) return EditOptions[i];
+            }
+
+            for (int i = SelectedEditOption + 1; i < EditOptions.Count; i++) {
+               if (predicate(EditOptions[i])) return EditOptions[i];
+            }
+
+            return null;
+         }
+
+         return
+            search(option => valid(option) && option.SpritePointer == current.SpritePointer) ??
+            search(option => valid(option) && option.PixelWidth == current.PixelWidth && option.PixelHeight == current.PixelHeight);
+      }
+
+      private IReadOnlyList<short> ReadPalettePage(EditOption option) {
+         if (option == null || option.PalettePointer == Pointer.NULL || PalettePage < 0) return null;
+
+         var sprite = model.GetNextRun(model.ReadPointer(option.SpritePointer)) as ISpriteRun;
+         if (sprite == null) return null;
+
+         var paletteInfo = ReadPalette(model, option.PalettePointer, sprite.SpriteFormat.BitsPerPixel);
+         var colorCount = Palette.Elements.Count;
+         if (colorCount == 0 || paletteInfo.colors.Count < colorCount) return null;
+
+         var start = PalettePage * colorCount;
+         if ((sprite.SpriteFormat.BitsPerPixel == 4 || (paletteInfo.colors.Count > 16 && paletteInfo.colors.Count < 256)) && paletteInfo.colors.Count >= start + colorCount) {
+            return paletteInfo.colors.Skip(start).Take(colorCount).ToList();
+         }
+
+         return paletteInfo.colors.Take(colorCount).ToList();
       }
 
       #endregion
@@ -667,6 +752,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          RefreshPaletteColors(spriteRun.SpriteFormat);
          SetupPageOptions();
          RefreshTilePalettes();
+         NotifyPaletteSyncChanged();
       }
 
       public bool TryImport(LoadedFile file, IFileSystem fileSystem) {

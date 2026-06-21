@@ -724,11 +724,15 @@ Use `special2 variable name` when doing an action that has a result.
 
    public interface IMetadataInfo {
       string VersionNumber { get; }
+      string DisplayVersion { get; }
       bool IsPublicRelease { get; }
    }
 
    internal class MetadataInfo : IMetadataInfo {
+      private const string ForkLabel = "JZL";
+
       public string VersionNumber { get; }
+      public string DisplayVersion { get; }
       public bool IsPublicRelease {
          get {
             var assembly = Assembly.GetExecutingAssembly();
@@ -741,6 +745,7 @@ Use `special2 variable name` when doing an action that has a result.
          var fvi = FileVersionInfo.GetVersionInfo(assembly.Location);
          VersionNumber = $"{fvi.FileMajorPart}.{fvi.FileMinorPart}.{fvi.FileBuildPart}";
          if (fvi.FilePrivatePart != 0) VersionNumber += "." + fvi.FilePrivatePart;
+         DisplayVersion = $"{VersionNumber}-{ForkLabel}";
       }
    }
 

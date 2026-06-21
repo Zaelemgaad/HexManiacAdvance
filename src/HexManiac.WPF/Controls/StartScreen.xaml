@@ -68,7 +68,7 @@
 
                   <TextBlock LineHeight="16" Margin="10,4,0,0" TextWrapping="Wrap">
                      Version
-                     <Run Text="{Binding Singletons.MetadataInfo.VersionNumber, Mode=OneWay}"/>
+                     <Run Text="{Binding Singletons.MetadataInfo.DisplayVersion, Mode=OneWay}"/>
                      <LineBreak/>
                      <Run Name="Usage"/>
                   </TextBlock>

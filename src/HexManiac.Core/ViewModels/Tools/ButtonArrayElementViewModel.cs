@@ -60,6 +60,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
       private readonly MapEditorViewModel mapEditor;
       private readonly string tableName;
       private readonly int index;
+      private bool loaded;
       private bool visible;
       public bool Visible { get => visible; set => Set(ref visible, value); }
 
@@ -85,18 +86,22 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
       private bool showPreviews;
       public bool ShowPreviews {
          get => showPreviews;
-         set => Set(ref showPreviews, value);
+         set => Set(ref showPreviews, value, old => {
+            if (showPreviews) Load();
+         });
       }
 
       public ObservableCollection<GotoMapButton> MapPreviews { get; } = new();
 
-      public MapOptionsArrayElementViewModel(IWorkDispatcher dispatcher, IDelayWorkTimer timer, MapEditorViewModel mapEditor, string tableName, int index) {
+      public MapOptionsArrayElementViewModel(IWorkDispatcher dispatcher, MapEditorViewModel mapEditor, string tableName, int index) {
          this.dispatcher = dispatcher;
          (this.mapEditor, this.tableName, this.index) = (mapEditor, tableName, index);
-         timer.DelayCall(TimeSpan.FromSeconds(.5), Load);
+         Visible = true;
       }
 
       private void Load() {
+         if (loaded) return;
+         loaded = true;
          void Add(GotoMapButton button) {
             Visible = true;
             dispatcher.BlockOnUIWork(() => MapPreviews.Add(button));
@@ -106,6 +111,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
          } else {
             foreach (var button in FindObjectUses()) Add(button);
          }
+         if (MapPreviews.Count == 0) ShowPreviews = false;
       }
 
       private IEnumerable<GotoMapButton> FindOverworldUses() {

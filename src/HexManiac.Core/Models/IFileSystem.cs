@@ -48,6 +48,12 @@ namespace HavenSoft.HexManiac.Core.Models {
       /// <returns>true if the file can be loaded</returns>
       bool Exists(string file);
 
+      string RomFolder { get; set; }
+
+      string DefaultRomFolder { get; }
+
+      IReadOnlyList<string> GetRomFiles(string folder);
+
       void LaunchProcess(string file, string arguments = null);
 
       /// <summary>

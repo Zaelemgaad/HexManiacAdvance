@@ -1113,7 +1113,8 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
             }
          };
 
-         if (this is not ChildViewPort) { // child viewports don't need tools
+         var isChildViewPort = this is ChildViewPort;
+         if (!isChildViewPort) { // child viewports don't need tools
             tools = new ToolTray(Singletons, Model, selection, history, this);
             tools.LogTool.LogMessages.Add($"Start of session {Name} - {DateTime.Now}");
             Tools.OnError += (sender, e) => RaiseError(e);
@@ -1132,6 +1133,11 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          ImplementCommands();
          RefreshBackingData();
          Shortcuts = new Shortcuts(this);
+
+         if (isChildViewPort) {
+            InitializationWorkload = model.InitializationWorkload;
+            return;
+         }
 
          InitializationWorkload = model.InitializationWorkload.ContinueWith(task => {
             var firstViewPort = changeHistory == null;
@@ -2543,10 +2549,12 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          }
 
          var newTab = new SearchResultsViewPort(title);
-         for (int i = 0; i < showSelection.Count; i++) {
-            var (showStart, showEnd) = showSelection[i];
-            var (gotoStart, gotoEnd) = gotoSelection[i];
-            newTab.Add(CreateChildView(showStart, showEnd), gotoStart, gotoEnd);
+         using (newTab.DeferCollectionChanged()) {
+            for (int i = 0; i < showSelection.Count; i++) {
+               var (showStart, showEnd) = showSelection[i];
+               var (gotoStart, gotoEnd) = gotoSelection[i];
+               newTab.Add(CreateChildView(showStart, showEnd), gotoStart, gotoEnd);
+            }
          }
          var args = new TabChangeRequestedEventArgs(newTab);
          RequestTabChange(this, args);

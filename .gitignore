@@ -19,4 +19,18 @@ __pycache__/
 # local downloaded nuget packages
 packages/
 
-
+# Local ROMs, saves, runtime data, and shortcuts
+*.gba
+*.gb
+*.gbc
+*.sav
+*.srm
+*.sgm
+*.sa?
+*.state
+*.lnk
+roms/
+metadata/
+deployment-backups/
+crash.log
+core-update.log

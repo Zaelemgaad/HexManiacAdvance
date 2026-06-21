@@ -447,6 +447,19 @@
             </ItemsControl.ItemTemplate>
          </ItemsControl>
 
+         <Decorator DockPanel.Dock="Bottom" HorizontalAlignment="Center" Margin="4,2"
+                    Visibility="{Binding CanSyncPaletteOrder, Converter={StaticResource BoolToVisibility}}">
+            <Decorator.ToolTip>
+               <ToolTip Content="Reorder this palette page to match the related normal/shiny palette."/>
+            </Decorator.ToolTip>
+            <Button Command="{Binding SyncPaletteOrder}" Padding="6,2">
+               <StackPanel Orientation="Horizontal">
+                  <Path Data="{hshmwpfr:Icon ArrowsLeftRight}" Width="14" Height="14"/>
+                  <TextBlock Text="Sync Palette" Margin="4,0,0,0"/>
+               </StackPanel>
+            </Button>
+         </Decorator>
+
          <Expander DockPanel.Dock="Bottom" Header="Color Mixer" ExpandDirection="Down" DataContext="{DynamicResource IsPaletteMixerExpanded}" IsExpanded="{Binding Value}">
             <Expander.ToolTip>
                <ToolTip>

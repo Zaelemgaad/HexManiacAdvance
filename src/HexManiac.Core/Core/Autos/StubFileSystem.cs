@@ -51,6 +51,22 @@ namespace HavenSoft.HexManiac.Core.Models
                 return default(bool);
             }
         }
+
+        public string RomFolder { get; set; }
+
+        string IFileSystem.RomFolder
+        {
+            get => RomFolder;
+            set => RomFolder = value;
+        }
+
+        public string DefaultRomFolder { get; set; }
+
+        string IFileSystem.DefaultRomFolder => DefaultRomFolder;
+
+        public Func<string, IReadOnlyList<string>> GetRomFiles { get; set; }
+
+        IReadOnlyList<string> IFileSystem.GetRomFiles(string folder) => GetRomFiles?.Invoke(folder) ?? Array.Empty<string>();
         
         public Action<string, string> LaunchProcess { get; set; }
         

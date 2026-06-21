@@ -238,18 +238,22 @@ namespace HavenSoft.HexManiac.WPF.Controls {
 
       private void PreviewViewPortScrollChanged(object sender, EventArgs e) {
          if (!AnimateScroll) return;
+         if (!IsVisible) return;
          if (preppedForScrolling) return; // only prepare for a scroll change if we've handled a scroll since the last time we prepared.
          if (arrowKeys.Any(Keyboard.IsKeyDown)) return;
+
+         if (!TryGetRenderSize(HexContent, out var hexWidth, out var hexHeight)) return;
+         if (!TryGetRenderSize(HeaderRenderAreaContainer, out var headerWidth, out var headerHeight)) return;
 
          var translate = (TranslateTransform)ScrollingHexContent.RenderTransform;
          translate.BeginAnimation(TranslateTransform.YProperty, null); // kill any existing animation
          translate.Y = 0;
 
-         if ((int)HexContent.ActualWidth != hexContentBitmap.PixelWidth || (int)HexContent.ActualHeight != hexContentBitmap.PixelHeight) {
-            hexContentBitmap = new RenderTargetBitmap((int)HexContent.ActualWidth, (int)HexContent.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+         if (hexWidth != hexContentBitmap.PixelWidth || hexHeight != hexContentBitmap.PixelHeight) {
+            hexContentBitmap = new RenderTargetBitmap(hexWidth, hexHeight, 96, 96, PixelFormats.Pbgra32);
          }
-         if ((int)HeaderRenderAreaContainer.ActualWidth != headerBitmap.PixelWidth || (int)HeaderRenderAreaContainer.ActualHeight != headerBitmap.PixelHeight) {
-            headerBitmap = new RenderTargetBitmap((int)HeaderRenderAreaContainer.ActualWidth, (int)HeaderRenderAreaContainer.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+         if (headerWidth != headerBitmap.PixelWidth || headerHeight != headerBitmap.PixelHeight) {
+            headerBitmap = new RenderTargetBitmap(headerWidth, headerHeight, 96, 96, PixelFormats.Pbgra32);
          }
          hexContentBitmap.Clear();
          headerBitmap.Clear();
@@ -260,6 +264,18 @@ namespace HavenSoft.HexManiac.WPF.Controls {
          ((TranslateTransform)OldContent.RenderTransform).Y = 0; // reset the transform to prevent visual glitching
 
          preppedForScrolling = true;
+      }
+
+      private static bool TryGetRenderSize(FrameworkElement element, out int width, out int height) {
+         width = height = 0;
+         if (element == null) return false;
+         if (double.IsNaN(element.ActualWidth) || double.IsNaN(element.ActualHeight)) return false;
+         if (double.IsInfinity(element.ActualWidth) || double.IsInfinity(element.ActualHeight)) return false;
+         if (element.ActualWidth <= 0 || element.ActualHeight <= 0) return false;
+
+         width = Math.Max(1, (int)Math.Ceiling(element.ActualWidth));
+         height = Math.Max(1, (int)Math.Ceiling(element.ActualHeight));
+         return true;
       }
 
       private void HandleViewPortScrollChanged(object sender, PropertyChangedEventArgs e) {

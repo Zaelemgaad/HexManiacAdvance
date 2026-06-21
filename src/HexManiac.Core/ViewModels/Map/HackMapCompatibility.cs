@@ -41,6 +41,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          IReadOnlyList<string>? LateRepairAnchorNames = null,
          string? MapShortcutImage = null,
          string? MapShortcutDestination = null,
+         IReadOnlyList<StoredAnchor>? AnchorOverrides = null,
          IReadOnlyCollection<int>? ValidMapIds = null,
          IReadOnlyList<KnownMapEntry>? KnownMaps = null
       );
@@ -57,6 +58,28 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       private const int HeartNSoulMapNameCount = 213;
       private const int HeartNSoulLayoutTable = 0xF31258;
       private const int HeartNSoulLayoutCount = 879;
+      private const int HeartNSoulOverworldPaletteTable = 0x86AAC4;
+      private const int HeartNSoulOverworldPaletteCount = 89;
+      private const int HeartNSoulOverworldSpriteTable = 0x859318;
+      private const int HeartNSoulOverworldSpriteCount = 246;
+      private const int RadicalRedMapBankTable = 0x3526A8;
+      private const int RadicalRedMapBankCount = 43;
+      private const int RadicalRedMapNameTable = 0x3F1CAC;
+      private const int RadicalRedMapNameCount = 109;
+      private const int RadicalRedLayoutTable = 0x73956C;
+      private const int RadicalRedLayoutCount = 395;
+      private const int RadicalRedOverworldPaletteTable = 0x35CCC8;
+      private const int RadicalRedOverworldSpriteTable = 0xEB1000;
+      private const int RadicalRedOverworldSpriteCount = 240;
+      private const int RadicalRedOverworldPalette2Table = 0x3A5340;
+      private const int RadicalRedOverworldPalette2Count = 2;
+      private const int RadicalRedOverworldSprite2Table = 0x3A0010;
+      private const int RadicalRedOverworldSprite2Count = 36;
+      private const int RadicalRedFirstPersonViewTable = 0x43E9E8;
+      private const int RadicalRedFirstPersonViewCount = 28;
+      private const int RadicalRedTextColorTable = 0x464300;
+      private const int RadicalRedReflectionPalettePlayerTable = 0x3A5208;
+      private const int RadicalRedReflectionPaletteSlot10Table = 0x3A5278;
       private const int FrlgPrimaryTilesAndBlocks = 640;
       private const int FrlgPrimaryPalettes = 7;
       private const int RsePrimaryTilesAndBlocks = 512;
@@ -75,7 +98,33 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          MapLayoutAddress: HeartNSoulLayoutTable,
          MapLayoutCount: HeartNSoulLayoutCount,
          MapShortcutImage: "data.maps.banks/4/maps/0/map/0/layout/0/blockmap/",
-         MapShortcutDestination: "maps.bank4.new bark town.4-0"
+         MapShortcutDestination: "maps.bank4.new bark town.4-0",
+         AnchorOverrides: new[] {
+            new StoredAnchor(HeartNSoulOverworldPaletteTable, HardcodeTablesModel.OverworldPalettes, $"[pal<`ucp4`> id:|h unused:]{HeartNSoulOverworldPaletteCount}"),
+            new StoredAnchor(HeartNSoulOverworldSpriteTable, HardcodeTablesModel.OverworldSprites, $"[data<[starterbytes:|h paletteid:|h secondid:|h length: width: height: info.|t|palSlot::|shadowSize:|inanimate.|reflectionPalette. footprint.owfootprints unused: distribution<> sizedraw<> animation<> sprites<`osl`> ramstore<>]1>]{HeartNSoulOverworldSpriteCount}"),
+         }
+      );
+      private static readonly HackProfile RadicalRed = new(
+         "Radical Red",
+         HardcodeTablesModel.FireRed,
+         MapBankAddress: RadicalRedMapBankTable,
+         MapBankCount: RadicalRedMapBankCount,
+         MapNameAddress: RadicalRedMapNameTable,
+         MapNameCount: RadicalRedMapNameCount,
+         MapLayoutAddress: RadicalRedLayoutTable,
+         MapLayoutCount: RadicalRedLayoutCount,
+         MapShortcutImage: "data.maps.banks/3/maps/0/map/0/layout/0/blockmap/",
+         MapShortcutDestination: "maps.bank3.pallet town.3-0",
+         AnchorOverrides: new[] {
+            new StoredAnchor(RadicalRedOverworldPaletteTable, HardcodeTablesModel.OverworldPalettes, "[pal<`ucp4`> id:|h unused:]!0000000000000000"),
+            new StoredAnchor(RadicalRedOverworldSpriteTable, HardcodeTablesModel.OverworldSprites, $"[data<[starterbytes:|h paletteid:|h secondid:|h length: width: height: info.|t|palSlot::|shadowSize:|inanimate.|reflectionPalette. footprint.owfootprints unused: distribution<> sizedraw<> animation<> sprites<`osl`> ramstore<>]1>]{RadicalRedOverworldSpriteCount}"),
+            new StoredAnchor(RadicalRedOverworldPalette2Table, "graphics.overworld.palettes2", $"[pal<`ucp4`> id:|h unused:]{RadicalRedOverworldPalette2Count}"),
+            new StoredAnchor(RadicalRedOverworldSprite2Table, "graphics.overworld.sprites2", $"[data<[starterbytes:|h paletteid:|h a<> b<> sprites<`osl|graphics.overworld.palettes2:id=`> d<> e<>]1>]{RadicalRedOverworldSprite2Count}"),
+            new StoredAnchor(RadicalRedFirstPersonViewTable, "graphics.overworld.firstpersonview.sprites", $"[id.data.maps.names+88 transition.transitiontype worldmapflag:|h tileset<`lzt4|graphics.overworld.firstpersonview.sprites`> tilemap<`lzm4x32x20|graphics.overworld.firstpersonview.sprites`> pal<`ucp4:DE`>]{RadicalRedFirstPersonViewCount}"),
+            new StoredAnchor(RadicalRedTextColorTable, "graphics.overworld.textcolor", "[data.|t|low::|high::]76"),
+            new StoredAnchor(RadicalRedReflectionPalettePlayerTable, "graphics.overworld.reflection.palettes.player", "[normalPalette:|h padding: pointer<[normalReflection:|h multiplayerReflection:|h unused: unused:]1>]!FF11"),
+            new StoredAnchor(RadicalRedReflectionPaletteSlot10Table, "graphics.overworld.reflection.palettes.slot10", "[normalPalette:|h padding: pointer<[normalReflection:|h multiplayerReflection:|h unused: unused:]1>]!FF11"),
+         }
       );
       private static readonly HackProfile ShinyGoldSigma = new(
          "Shiny Gold Sigma",
@@ -92,7 +141,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
       public static IReadOnlyList<string> Apply(string fileName, IDataModel model, Singletons singletons) {
          if (string.IsNullOrEmpty(fileName) || model == null || singletons == null) return Array.Empty<string>();
 
-         var profile = DetectProfile(fileName);
+         var profile = DetectProfile(fileName, model);
          var referenceCode = profile?.ReferenceCode ?? NormalizeReferenceCode(model.GetGameCode(), singletons.GameReferenceTables);
          if (referenceCode == null || !singletons.GameReferenceTables.TryGetValue(referenceCode, out var references)) return Array.Empty<string>();
 
@@ -177,13 +226,16 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          return false;
       }
 
-      private static HackProfile DetectProfile(string fileName) {
+      private static HackProfile DetectProfile(string fileName, IDataModel model) {
          var name = Path.GetFileName(fileName).ToLowerInvariant();
          if (name.Contains("pokemon gaia")) return Gaia;
          if (name.Contains("pokemon heartnsoul")) return HeartNSoul;
+         if (name.Contains("pokemon radical fire red") || name.Contains("radical red")) return RadicalRed;
          if (name.Contains("pokemon inclement emerald v1.13")) return InclementEmerald;
          if (name.Contains("u_e_inclement_emerald_beta_1.1.3")) return InclementEmeraldBeta;
          if (name.Contains("pokemon shiny gold sigma")) return ShinyGoldSigma;
+         if (LooksLikeHeartNSoul(model)) return HeartNSoul;
+         if (LooksLikeRadicalRed(model)) return RadicalRed;
          return null;
       }
 
@@ -254,6 +306,13 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
                }
             }
          }
+
+         if (profile.AnchorOverrides != null) {
+            foreach (var anchor in profile.AnchorOverrides) {
+               var currentTable = ITableRunExtensions.GetTable(model, anchor.Name);
+               if (currentTable == null || currentTable.Start != anchor.Address) UpsertAnchor(anchors, anchor);
+            }
+         }
       }
 
       private static AppliedProfileState? PrepareProfileData(IDataModel model, HackProfile? profile, IList<string> notes) {
@@ -296,7 +355,24 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          if (model.GetGameCode() != HardcodeTablesModel.Emerald) return false;
          if (ITableRunExtensions.GetTable(model, HardcodeTablesModel.MapBankTable) is { Start: HeartNSoulSyntheticBankTable }) return true;
          if (ITableRunExtensions.GetTable(model, HardcodeTablesModel.MapLayoutTable) is { Start: HeartNSoulLayoutTable }) return true;
+         if (LooksLikeHeartNSoul(model)) return true;
          return false;
+      }
+
+      private static bool LooksLikeHeartNSoul(IDataModel model) {
+         if (model == null || model.GetGameCode() != HardcodeTablesModel.Emerald) return false;
+         return HardcodeTablesModel.GetIsHeartNSoul(model.RawData);
+      }
+
+      private static bool LooksLikeRadicalRed(IDataModel model) {
+         if (model == null || model.GetGameCode() != HardcodeTablesModel.FireRed) return false;
+         var raw = model.RawData;
+         if (!IsRomPointerTable(raw, RadicalRedMapBankTable, 4)) return false;
+         if (!IsRomPointerTable(raw, RadicalRedMapNameTable, 4, requireIncreasing: true)) return false;
+         if (!IsRomPointerTable(raw, RadicalRedLayoutTable, 4, requireIncreasing: true)) return false;
+         if (!IsValidLayoutPointer(raw, ReadInt32(raw, RadicalRedLayoutTable))) return false;
+         if (!IsRomPointer(raw, ReadInt32(raw, RadicalRedFirstPersonViewTable + 4))) return false;
+         return true;
       }
 
       private static void WriteHeartNSoulSyntheticBanks(byte[] raw, int fallbackHeaderPointer = 0) {
@@ -383,6 +459,28 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          if (allowThumb) pointer &= ~1;
          var local = pointer - RomBase;
          return pointer >= RomBase && local.InRange(0, raw.Length);
+      }
+
+      private static bool IsRomPointerTable(IReadOnlyList<byte> data, int address, int count, bool requireIncreasing = false) {
+         var previous = -1;
+         for (int i = 0; i < count; i++) {
+            var pointer = ReadInt32(data, address + i * 4);
+            if (!IsRomPointer(data, pointer)) return false;
+            if (requireIncreasing && pointer <= previous) return false;
+            previous = pointer;
+         }
+
+         return true;
+      }
+
+      private static bool IsRomPointer(IReadOnlyList<byte> data, int pointer) {
+         var local = pointer - RomBase;
+         return pointer >= RomBase && local >= 0 && local < data.Count;
+      }
+
+      private static int ReadInt32(IReadOnlyList<byte> data, int address) {
+         if (address < 0 || address + 4 > data.Count) return 0;
+         return data[address] | (data[address + 1] << 8) | (data[address + 2] << 16) | (data[address + 3] << 24);
       }
 
       private static int SanitizeSparseLayoutPointerTable(IDataModel model, int layoutAddress, int layoutCount) {

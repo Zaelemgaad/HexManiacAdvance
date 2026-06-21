@@ -42,6 +42,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          exportBackup = new StubCommand(),
          saveAll = new StubCommand(),
          runFile = new StubCommand(),
+         setRomFolder = new StubCommand(),
          close = new StubCommand(),
          closeAll = new StubCommand(),
 
@@ -94,6 +95,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
       public ICommand SaveAll => saveAll;
       public ICommand ExportBackup => exportBackup;
       public ICommand RunFile => runFile;
+      public ICommand SetRomFolder => setRomFolder;
       public ICommand Close => close;
       public ICommand CloseAll => closeAll;
       public ICommand Undo => undo;
@@ -440,6 +442,19 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
       private StubCommand toggleShowAutomationPanelCommand;
       public ICommand ToggleShowAutomationPanelCommand => StubCommand(ref toggleShowAutomationPanelCommand, () => ShowAutomationPanel = !ShowAutomationPanel);
 
+      private bool showSplitTabs;
+      public bool ShowSplitTabs {
+         get => showSplitTabs;
+         set {
+            var requested = value && CanShowSplitTabs;
+            if (!TryUpdate(ref showSplitTabs, requested)) return;
+            if (showSplitTabs) EnsureSecondaryTabSelection();
+         }
+      }
+      public bool CanShowSplitTabs => Count > 1;
+      private StubCommand toggleSplitTabsCommand;
+      public ICommand ToggleSplitTabsCommand => StubCommand(ref toggleSplitTabsCommand, () => ShowSplitTabs = !ShowSplitTabs, () => CanShowSplitTabs);
+
       private bool showNavigator = true;
       public bool ShowNavigator { get => showNavigator; set => Set(ref showNavigator, value); }
       private StubCommand toggleNavigatorCommand;
@@ -484,6 +499,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
                   diffLeft.RaiseCanExecuteChanged();
                   diffRight.RaiseCanExecuteChanged();
                   if (SelectedTab is IViewPort vp) vp.FindBytes = SearchBytes;
+                  if (showSplitTabs) EnsureSecondaryTabSelection();
                   MoveFocusToPrimaryContent.Raise(this);
                }
             }
@@ -493,8 +509,35 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
       public bool ShowWidthOptions => SelectedTab is IEditableViewPort;
       public ITabContent SelectedTab => SelectedIndex < 0 ? null : tabs[SelectedIndex];
 
+      private int secondarySelectedIndex = -1;
+      public int SecondarySelectedIndex {
+         get => secondarySelectedIndex;
+         set {
+            if (value >= Count) value = Count - 1;
+            if (value < -1) value = -1;
+            if (!TryUpdate(ref secondarySelectedIndex, value)) return;
+            NotifyPropertyChanged(nameof(SecondarySelectedTab));
+         }
+      }
+
+      public ITabContent SecondarySelectedTab => SecondarySelectedIndex < 0 || SecondarySelectedIndex >= Count ? null : tabs[SecondarySelectedIndex];
+
       public ObservableCollection<string> RecentFiles { get; }
       public ObservableCollection<RecentFileViewModel> RecentFileViewModels { get; } = new ObservableCollection<RecentFileViewModel>();
+      public ObservableCollection<RecentFileViewModel> PortableRomFileViewModels { get; } = new ObservableCollection<RecentFileViewModel>();
+      private string romFolder;
+      public string RomFolder {
+         get => romFolder;
+         set {
+            if (!TryUpdate(ref romFolder, string.IsNullOrWhiteSpace(value) ? fileSystem.DefaultRomFolder : value)) return;
+            fileSystem.RomFolder = romFolder;
+            PopulatePortableRomFilesViewModel();
+         }
+      }
+      public bool HasPortableRomFiles => PortableRomFileViewModels.Any();
+      public bool ShowPortableRomNavigator => Count == 0 && HasPortableRomFiles;
+      public bool ShowOpenRomPrompt => Count == 0 && !HasPortableRomFiles;
+      public bool ShowEditorNavigator => Count > 0;
 
       #endregion
 
@@ -531,6 +574,9 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
             new RomOverview(),
             new ExportRomBundle(fileSystem),
             new ImportPokemonGraphicsBundle(fileSystem),
+            new MapTilesetBundleTool(fileSystem),
+            new ImportMapBundle(fileSystem),
+            new CloneMapBankFromBundle(fileSystem),
             new SetSimpleUiMode(this, true),
             new SetSimpleUiMode(this, false),
             new DecapNames(),
@@ -539,6 +585,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
 
          tabs = new List<ITabContent>();
          selectedIndex = -1;
+         secondarySelectedIndex = -1;
 
          ImplementCommands();
 
@@ -608,6 +655,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          if (maxDiffLine != null && int.TryParse(maxDiffLine.Split('=').Last().Trim(), out var maxDiffs)) MaximumDiffSegments = maxDiffs;
          var maxSearchResultsLine = metadata.FirstOrDefault(line => line.StartsWith("MaximumSearchResults = "));
          if (maxDiffLine != null && int.TryParse(maxDiffLine.Split('=').Last().Trim(), out var maxSearchResults)) MaximumSearchResults = maxSearchResults;
+         RomFolder = ParseSetting(metadata, "RomFolder") ?? fileSystem.DefaultRomFolder;
 
          var recentFilesLine = metadata.FirstOrDefault(line => line.StartsWith("RecentFiles = ["));
          if (recentFilesLine != null) {
@@ -616,6 +664,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
             RecentFiles = new ObservableCollection<string>();
          }
          PopulateRecentFilesViewModel();
+         PopulatePortableRomFilesViewModel();
          PythonTool = new PythonTool(this);
          MapTutorials.Load(metadata);
       }
@@ -647,6 +696,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
             $"AcknowledgeTutorials = {TutorialsAcknowledged}",
             $"Base10Length = {Base10Length}",
             $"SpartanMode = {SpartanMode}",
+            $"RomFolder = \"{EscapeSetting(RomFolder)}\"",
             MapTutorials.Serialize(),
             SerializeRecentFiles(),
             string.Empty
@@ -680,6 +730,14 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
             var tab = SelectedTab;
             if (tab is MapEditorViewModel mapper) tab = mapper.ViewPort;
             ((IFileSystem)arg).LaunchProcess(((IEditableViewPort)tab).FullFileName);
+         };
+
+         setRomFolder.CanExecute = CanAlwaysExecute;
+         setRomFolder.Execute = arg => {
+            var folder = fileSystem.OpenFolder();
+            if (string.IsNullOrWhiteSpace(folder)) return;
+            RomFolder = folder;
+            WriteAppLevelMetadata();
          };
 
          ImplementFindCommands();
@@ -890,6 +948,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
             }
          }
          RefreshTabHeaderContextMenus();
+         RefreshSplitTabState();
       }
 
       private void CloseOtherViewports(object? sender, IDataModel e) {
@@ -942,9 +1001,47 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
             selectedIndex = a;
          }
 
+         if (secondarySelectedIndex == a) {
+            secondarySelectedIndex = b;
+            NotifyPropertyChanged(nameof(SecondarySelectedIndex));
+            NotifyPropertyChanged(nameof(SecondarySelectedTab));
+         } else if (secondarySelectedIndex == b) {
+            secondarySelectedIndex = a;
+            NotifyPropertyChanged(nameof(SecondarySelectedIndex));
+            NotifyPropertyChanged(nameof(SecondarySelectedTab));
+         }
+
          var args = new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Move, tabs[a], a, b);
          CollectionChanged?.Invoke(this, args);
          RefreshTabHeaderContextMenus();
+      }
+
+      private void EnsureSecondaryTabSelection() {
+         if (Count == 0) {
+            SecondarySelectedIndex = -1;
+            return;
+         }
+
+         if (SecondarySelectedIndex >= 0 && SecondarySelectedIndex < Count && SecondarySelectedIndex != SelectedIndex) return;
+
+         var candidate = SelectedIndex + 1;
+         if (candidate >= Count) candidate = SelectedIndex - 1;
+         if (candidate < 0 || candidate >= Count) candidate = 0;
+         SecondarySelectedIndex = candidate;
+      }
+
+      private void RefreshSplitTabState() {
+         NotifyPropertyChanged(nameof(Count));
+         NotifyPropertyChanged(nameof(CanShowSplitTabs));
+         NotifyNavigatorStateChanged();
+         if (Count < 2 && showSplitTabs) {
+            showSplitTabs = false;
+            NotifyPropertyChanged(nameof(ShowSplitTabs));
+         }
+         if (SecondarySelectedIndex >= Count) SecondarySelectedIndex = Count - 1;
+         if (Count == 0) SecondarySelectedIndex = -1;
+         if (showSplitTabs) EnsureSecondaryTabSelection();
+         toggleSplitTabsCommand.RaiseCanExecuteChanged();
       }
 
       private void RefreshTabHeaderContextMenus() {
@@ -1203,12 +1300,14 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          var tab = (ITabContent)sender;
          if (!tabs.Contains(tab)) return;
          var index = tabs.IndexOf(tab);
+         var removedTabWasLeftOfSecondary = index < secondarySelectedIndex;
 
          // if the tab to remove is the selected tab, select the next tab (or the previous if there is no next)
          if (index == SelectedIndex) {
             using (WorkWithoutListeningToCommandsFromCurrentTab()) {
                tabs.Remove(tab);
                RemoveContentListeners(tab);
+               if (removedTabWasLeftOfSecondary) SecondarySelectedIndex = secondarySelectedIndex - 1;
                if (selectedIndex == tabs.Count) SelectedIndex = tabs.Count - 1;
                try {
                   CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, tab, index));
@@ -1219,18 +1318,21 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
                   CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
                }
             }
+            RefreshSplitTabState();
             UpdateGotoViewModel();
             return;
          }
 
          // if the removed tab was left of the selected tab, we need to adjust the selected index based on the removal
          if (index < SelectedIndex) selectedIndex--;
+         if (removedTabWasLeftOfSecondary) SecondarySelectedIndex = secondarySelectedIndex - 1;
 
          RemoveContentListeners(tab);
          tabs.Remove(tab);
          CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Remove, tab, index));
          diffLeft.RaiseCanExecuteChanged();
          diffRight.RaiseCanExecuteChanged();
+         RefreshSplitTabState();
       }
 
       private void AddContentListeners(ITabContent content) {
@@ -1468,11 +1570,48 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
                CanExecute = arg => true,
                Execute = arg => {
                   var loadedFile = fileSystem.LoadFile(closureFile);
-                  Open.Execute(loadedFile);
+                  if (loadedFile != null) Open.Execute(loadedFile);
                }
             }));
-            NotifyPropertyChanged(nameof(RecentFileMenuEnabled));
          }
+         NotifyPropertyChanged(nameof(RecentFileMenuEnabled));
+      }
+
+      private void PopulatePortableRomFilesViewModel() {
+         PortableRomFileViewModels.Clear();
+         foreach (var file in fileSystem.GetRomFiles(RomFolder)) {
+            var closureFile = file;
+            PortableRomFileViewModels.Add(new RecentFileViewModel(file, new StubCommand {
+               CanExecute = arg => true,
+               Execute = arg => {
+                  var loadedFile = fileSystem.LoadFile(closureFile);
+                  if (loadedFile != null) Open.Execute(loadedFile);
+               }
+            }));
+         }
+         NotifyNavigatorStateChanged();
+      }
+
+      private void NotifyNavigatorStateChanged() {
+         NotifyPropertyChanged(nameof(HasPortableRomFiles));
+         NotifyPropertyChanged(nameof(ShowPortableRomNavigator));
+         NotifyPropertyChanged(nameof(ShowOpenRomPrompt));
+         NotifyPropertyChanged(nameof(ShowEditorNavigator));
+      }
+
+      private static string ParseSetting(IEnumerable<string> metadata, string key) {
+         var line = metadata.FirstOrDefault(line => line.StartsWith(key + " = "));
+         if (line == null) return null;
+         var separatorIndex = line.IndexOf('=');
+         if (separatorIndex < 0) return null;
+         var value = line.Substring(separatorIndex + 1).Trim();
+         if (value.Length >= 2 && value[0] == '"' && value[value.Length - 1] == '"') value = value.Substring(1, value.Length - 2);
+         value = value.Replace("\\\"", "\"");
+         return string.IsNullOrWhiteSpace(value) ? null : value;
+      }
+
+      private static string EscapeSetting(string value) {
+         return (value ?? string.Empty).Replace("\"", "\\\"");
       }
 
       private void TabChangeRequested(object sender, TabChangeRequestedEventArgs args) {

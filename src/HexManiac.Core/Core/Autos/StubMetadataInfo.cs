@@ -16,6 +16,15 @@ namespace HavenSoft.HexManiac.Core.Models
                 return this.VersionNumber.get();
             }
         }
+        public PropertyImplementation<string> DisplayVersion = new PropertyImplementation<string>();
+        
+        string IMetadataInfo.DisplayVersion
+        {
+            get
+            {
+                return this.DisplayVersion.get() ?? this.VersionNumber.get();
+            }
+        }
         public PropertyImplementation<bool> IsPublicRelease = new PropertyImplementation<bool>();
         
         bool IMetadataInfo.IsPublicRelease

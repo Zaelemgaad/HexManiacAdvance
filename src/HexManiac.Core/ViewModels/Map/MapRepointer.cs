@@ -657,13 +657,13 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          RepointBlocksetMember(Format.SecondaryBlockset, Format.Palette, 0x200, repointSecondaryPalette);
       }
 
-      public string ExpandPrimaryPaletteText => string.Empty;
+      public string ExpandPrimaryPaletteText => "Map palettes are fixed at 16 palette pages. Repoint before importing if this palette is shared.";
 
       private bool CanExpandPrimaryPalette() => false;
 
       private void ExecuteExpandPrimaryPalette() => throw new NotImplementedException();
 
-      public string ExpandSecondaryPaletteText => string.Empty;
+      public string ExpandSecondaryPaletteText => "Map palettes are fixed at 16 palette pages. Repoint before importing if this palette is shared.";
 
       private bool CanExpandSecondaryPalette() => false;
 
@@ -685,6 +685,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          var folder = fileSystem.OpenFolder();
          if (folder == null) return;
          for (int i = 0; i < 16; i++) ExportPal(folder, i, start + i * 32);
+         viewPort.RaiseMessage($"Exported 16 palette files to {folder}.");
       }
 
       private void ExportPal(string folder, int nameIndex, int start) {
@@ -701,7 +702,6 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
             content.AppendLine($"{r} {g} {b}");
          }
          fileSystem.Save(new(folder + "/" + nameIndex.ToString("X2") + ".pal", Encoding.ASCII.GetBytes(content.ToString())));
-         viewPort.RaiseMessage($"Exported palettes to {folder}");
       }
 
       private void ImportPalette(bool primary) {
@@ -711,26 +711,41 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          var start = blockset.GetAddress(Format.Palette);
          var folder = fileSystem.OpenFolder();
          if (folder == null) return;
-         for (int i = 0; i < 16; i++) ImportPal(folder, i, start + i * 32);
-         DataMoved.Raise(this, null);
+         var importedFiles = 0;
+         var importedColors = 0;
+         for (int i = 0; i < 16; i++) {
+            var colorCount = ImportPal(folder, i, start + i * 32);
+            if (colorCount <= 0) continue;
+            importedFiles++;
+            importedColors += colorCount;
+         }
+         if (importedFiles > 0) {
+            DataMoved.Raise(this, null);
+            history.ChangeCompleted();
+         }
+         viewPort.RaiseMessage($"Imported {importedFiles}/16 palette files ({importedColors}/256 colors) from {folder}.");
       }
 
-      private void ImportPal(string folder, int nameIndex, int start) {
+      private int ImportPal(string folder, int nameIndex, int start) {
          var file = fileSystem.LoadFile(folder + "/" + nameIndex.ToString("X2") + ".pal");
-         if (file == null) return;
+         if (file == null) return 0;
          var lines = Encoding.ASCII.GetString(file.Contents).SplitLines();
+         var colorsImported = 0;
          foreach (var line in lines) {
             var parts = line.Split(' ');
             if (parts.Length != 3) continue;
             if (!parts[0].TryParseInt(out var r)) continue;
             if (!parts[1].TryParseInt(out var g)) continue;
             if (!parts[2].TryParseInt(out var b)) continue;
-            r /= 8;
-            g /= 8;
-            b /= 8;
+            r = (r / 8).LimitToRange(0, 31);
+            g = (g / 8).LimitToRange(0, 31);
+            b = (b / 8).LimitToRange(0, 31);
             model.WriteMultiByteValue(start, 2, history.CurrentChange, UncompressedPaletteColor.Pack(r, g, b));
             start += 2;
+            colorsImported++;
+            if (colorsImported == 16) break;
          }
+         return colorsImported;
       }
 
       #endregion

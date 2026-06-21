@@ -1096,6 +1096,7 @@
                               <Setter Property="Padding" Value="0" />
                               <Setter Property="Height" Value="27" />
                               <Setter Property="ToolTipService.InitialShowDelay" Value="200" />
+                              <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
                            </Style>
                            <Style TargetType="local:AngleBorder" BasedOn="{StaticResource {x:Type local:AngleBorder}}">
                               <Setter Property="VerticalAlignment" Value="Center" />
@@ -1192,8 +1193,8 @@
                         <!-- Palette -->
                         <Menu Grid.Row="7" Grid.Column="0" ToolTip="Palettes are stored as 16 .pal files, one for each palette in the collection.">
                            <local:AngleMenuItem Direction="Left">
-                              <MenuItem Header="Import" Command="{res:MethodCommand ImportPrimaryPalette}" ToolTip="Import files named 00.pal, 01.pal, ... 0F.pal, 10.pal from a single folder." />
-                              <MenuItem Header="Export" Command="{res:MethodCommand ExportPrimaryPalette}" ToolTip="Export files named 00.pal, 01.pal, ... 0F.pal, 10.pal to a single folder." />
+                              <MenuItem Header="Import" Command="{res:MethodCommand ImportPrimaryPalette}" ToolTip="Import files named 00.pal, 01.pal, ... 0F.pal from a single folder." />
+                              <MenuItem Header="Export" Command="{res:MethodCommand ExportPrimaryPalette}" ToolTip="Export files named 00.pal, 01.pal, ... 0F.pal to a single folder." />
                            </local:AngleMenuItem>
                         </Menu>
                         <local:AngleButton Content="Repoint" Direction="Left" Grid.Row="7" Grid.Column="1"
@@ -1207,8 +1208,8 @@
                                            ToolTip="{Binding RepointSecondaryPaletteText}" Command="{Binding RepointSecondaryPalette}" />
                         <Menu Grid.Row="7" Grid.Column="6" ToolTip="Palettes are stored as 16 .pal files, one for each palette in the collection.">
                            <local:AngleMenuItem Direction="Right">
-                              <MenuItem Header="Import" Command="{res:MethodCommand ImportSecondaryPalette}" ToolTip="Import files named 00.pal, 01.pal, ... 0F.pal, 10.pal from a single folder." />
-                              <MenuItem Header="Export" Command="{res:MethodCommand ExportSecondaryPalette}" ToolTip="Export files named 00.pal, 01.pal, ... 0F.pal, 10.pal to a single folder." />
+                              <MenuItem Header="Import" Command="{res:MethodCommand ImportSecondaryPalette}" ToolTip="Import files named 00.pal, 01.pal, ... 0F.pal from a single folder." />
+                              <MenuItem Header="Export" Command="{res:MethodCommand ExportSecondaryPalette}" ToolTip="Export files named 00.pal, 01.pal, ... 0F.pal to a single folder." />
                            </local:AngleMenuItem>
                         </Menu>
                         <!-- Create Primary Animations -->

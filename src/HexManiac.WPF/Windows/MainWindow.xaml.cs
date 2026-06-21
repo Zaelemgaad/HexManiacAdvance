@@ -42,7 +42,7 @@ namespace HavenSoft.HexManiac.WPF.Windows {
       public MainWindow(EditorViewModel viewModel) {
          InitializeComponent();
          ViewModel = viewModel;
-         Title += $" ({viewModel.Singletons.MetadataInfo.VersionNumber})";
+         Title += $" ({viewModel.Singletons.MetadataInfo.DisplayVersion})";
          viewModel.RequestDelayedWork += (sender, e) => deferredActions.Add(e);
          DataContext = viewModel;
          viewModel.MoveFocusToFind += (sender, e) => FocusTextBox(FindBox);
@@ -89,7 +89,7 @@ namespace HavenSoft.HexManiac.WPF.Windows {
             return;
          }
          var text = new StringBuilder();
-         text.AppendLine("Version Number: " + ViewModel.Singletons.MetadataInfo.VersionNumber);
+         text.AppendLine("Version Number: " + ViewModel.Singletons.MetadataInfo.DisplayVersion);
 #if DEBUG
          text.AppendLine("Debug Version");
 #else
@@ -116,7 +116,7 @@ namespace HavenSoft.HexManiac.WPF.Windows {
          var tabCount = editor?.Count ?? 0;
          var shortError = Environment.NewLine.Join(text.ToString().SplitLines().Take(15 + tabCount * 5 + logLines.Count));
          shortError = Environment.NewLine.Join(new[] {
-            $"~I got a crash! ({ViewModel.Singletons.MetadataInfo.VersionNumber})",
+            $"~I got a crash! ({ViewModel.Singletons.MetadataInfo.DisplayVersion})",
             "```",
             shortError + "...",
             "```",
@@ -480,13 +480,17 @@ namespace HavenSoft.HexManiac.WPF.Windows {
       // when the ViewModel changes its GotoControlViewModel subsystem, update the event handler
       private void ViewModelPropertyChanged(object sender, PropertyChangedEventArgs e) {
          if (e.PropertyName == nameof(ViewModel.ShowAutomationPanel)) {
-            TabContainer.ColumnDefinitions[1].Width = ViewModel.ShowAutomationPanel ? new GridLength(PythonToolSplitter.Width) : new GridLength(0);
-            TabContainer.ColumnDefinitions[2].Width = ViewModel.ShowAutomationPanel ? new GridLength(300) : new GridLength(0);
+            TabContainer.ColumnDefinitions[3].Width = ViewModel.ShowAutomationPanel ? new GridLength(PythonToolSplitter.Width) : new GridLength(0);
+            TabContainer.ColumnDefinitions[4].Width = ViewModel.ShowAutomationPanel ? new GridLength(300) : new GridLength(0);
             if (ViewModel.ShowAutomationPanel) {
                FocusTextBox(PythonTool.InputBox.TransparentLayer);
             } else {
                FocusPrimaryContent();
             }
+         }
+         if (e.PropertyName == nameof(ViewModel.ShowSplitTabs)) {
+            TabContainer.ColumnDefinitions[1].Width = ViewModel.ShowSplitTabs ? new GridLength(4) : new GridLength(0);
+            TabContainer.ColumnDefinitions[2].Width = ViewModel.ShowSplitTabs ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
          }
          if (e.PropertyName.IsAny(nameof(ViewModel.HexConverterVisible), nameof(ViewModel.FindControlVisible), nameof(ViewModel.ShowError))) ResetFocus();
          if (e.PropertyName != nameof(ViewModel.GotoViewModel)) return;
@@ -538,6 +542,7 @@ namespace HavenSoft.HexManiac.WPF.Windows {
          if (Tabs.Effect != null) return;
          var effect = new BlurEffect { Radius = 0 };
          Tabs.Effect = effect;
+         SecondaryTabs.Effect = effect;
          effect.BeginAnimation(BlurEffect.RadiusProperty, new DoubleAnimation(5, fastTime));
          GotoBackground.BeginAnimation(OpacityProperty, new DoubleAnimation(0, .7, fastTime));
       }
@@ -545,6 +550,7 @@ namespace HavenSoft.HexManiac.WPF.Windows {
       private void UnblurTabs() {
          if (ViewModel.GotoViewModel.ControlVisible) return;
          Tabs.Effect = null;
+         SecondaryTabs.Effect = null;
       }
 
       private void ShowThemeSelector(object sender, RoutedEventArgs e) {

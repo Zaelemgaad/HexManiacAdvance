@@ -536,6 +536,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          // update the neighbor maps
          var oldMaps = VisibleMaps.ToList();
          var newMaps = GetVisibleMapsForCurrentMode(map);
+         ApplyVisibleMapDisplayOptions(newMaps, map.MapID);
          foreach (var oldM in oldMaps) if (!newMaps.Any(newM => oldM.MapID == newM.MapID)) VisibleMaps.Remove(oldM);
          foreach (var newM in newMaps) {
             bool match = false;
@@ -552,6 +553,13 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
 
          UpdateBlockBagVisual();
          IsValidState = true;
+      }
+
+      private void ApplyVisibleMapDisplayOptions(IEnumerable<BlockMapViewModel> maps, int primaryMapId) {
+         foreach (var visibleMap in maps) {
+            var shouldShowEvents = !hideEvents && (!showCurrentBank || visibleMap.MapID == primaryMapId);
+            visibleMap.ShowEvents = shouldShowEvents ? MapDisplayOptions.AllEvents : MapDisplayOptions.NoEvents;
+         }
       }
 
       private List<BlockMapViewModel> GetVisibleMapsForCurrentMode(BlockMapViewModel map) {

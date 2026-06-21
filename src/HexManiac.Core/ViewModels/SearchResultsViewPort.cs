@@ -31,6 +31,8 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
       private readonly Dictionary<IViewPort, int> firstChildToUseParent = new Dictionary<IViewPort, int>();
       private readonly List<SelectionRange> childrenSelection = new List<SelectionRange>();
       private int width, height, scrollValue, maxScrollValue;
+      private int deferredCollectionChangeCount;
+      private bool hasDeferredCollectionChange;
 
       public int ChildViewCount => children.Count;
       public int ResultCount => children.Sum(child => (child is CompositeChildViewPort composite) ? composite.Count : 1);
@@ -216,6 +218,18 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
          NotifyCollectionChanged();
       }
 
+      public IDisposable DeferCollectionChanged() {
+         deferredCollectionChangeCount++;
+         return new StubDisposable {
+            Dispose = () => {
+               deferredCollectionChangeCount--;
+               if (deferredCollectionChangeCount > 0 || !hasDeferredCollectionChange) return;
+               hasDeferredCollectionChange = false;
+               NotifyCollectionChanged();
+            }
+         };
+      }
+
       public IChildViewPort CreateChildView(int startAddress, int endAddress) => throw new NotImplementedException();
 
       // if asked to search the search results... just don't
@@ -314,6 +328,10 @@ namespace HavenSoft.HexManiac.Core.ViewModels {
 
       private void NotifyCollectionChanged() {
          if (children.Count == 0) return;
+         if (deferredCollectionChangeCount > 0) {
+            hasDeferredCollectionChange = true;
+            return;
+         }
          UpdateHeaders();
          CollectionChanged?.Invoke(this, new NotifyCollectionChangedEventArgs(NotifyCollectionChangedAction.Reset));
       }

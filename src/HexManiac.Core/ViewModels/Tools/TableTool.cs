@@ -18,7 +18,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
       private readonly ViewPort viewPort;
       private readonly IToolTrayViewModel toolTray;
       private readonly IWorkDispatcher dispatcher;
-      private readonly IDelayWorkTimer loadMapUsageTimer, dataChangedTimer;
+      private readonly IDelayWorkTimer dataChangedTimer;
 
       public string Name => "Table";
 
@@ -196,7 +196,6 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
          this.viewPort = viewPort;
          this.toolTray = toolTray;
          this.dispatcher = dispatcher;
-         loadMapUsageTimer = dispatcher.CreateDelayTimer();
          dataChangedTimer =  /* */ new ImmediateWorkTimer(); //*/ dispatcher.CreateDelayTimer();
          CurrentElementSelector = new FilteringComboOptions();
          CurrentElementSelector.Bind(nameof(FilteringComboOptions.ModelValue), UpdateViewPortSelectionFromTableComboBoxIndex);
@@ -318,7 +317,7 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
          get {
             foreach (var child in UsageChildren) {
                if (child is not MapOptionsArrayElementViewModel mapUsage) return true;
-               return mapUsage.MapPreviews.Count > 0;
+               return mapUsage.Visible || mapUsage.MapPreviews.Count > 0;
             }
             return false;
          }
@@ -554,67 +553,98 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
          selection.SelectionEnd = selection.Scroll.DataIndexToViewPoint(address + array.ElementLength - 1);
       }
 
-      private void AddChildrenFromStreams(ITableRun array, string basename, int index) {
-         var plmResults = new List<(int, int)>();
-         var eggResults = new List<(int, int)>();
-         var trainerResults = new List<int>();
-         var streamResults = new List<(int, int)>();
-         foreach (var child in model.Streams) {
-            if (!child.DependsOn(basename)) continue;
-            if (child is PLMRun plmRun) plmResults.AddRange(plmRun.Search(index));
-            if (child is EggMoveRun eggRun) eggResults.AddRange(eggRun.Search(basename, index));
-            if (child is TrainerPokemonTeamRun trainerRun) trainerResults.AddRange(trainerRun.Search(basename, index));
-            if (child is TableStreamRun streamRun) streamResults.AddRange(streamRun.Search(basename, index));
+      private void OpenUsageSearchResults(string title, IReadOnlyList<(int, int)> results, IReadOnlyList<(int, int)> gotoResults = null, Action beforeOpen = null, Action afterOpen = null) {
+         if (results.Count == 0) {
+            OnMessage?.Invoke(this, "No matches were found.");
+            return;
          }
+
+         UsageOptionsOpen = false;
+         beforeOpen?.Invoke();
+         viewPort.OpenSearchResultsTab(title, results, gotoResults);
+         afterOpen?.Invoke();
+      }
+
+      private void AddUsageSearchChild(string text, string toolTip, string title, Func<IReadOnlyList<(int, int)>> findResults) {
+         AddUsageChild(new ButtonArrayElementViewModel(text, toolTip, () => OpenUsageSearchResults(title, findResults())));
+      }
+
+      private bool HasPossibleMapUsages(string basename) {
+         if (viewPort.MapEditor == null || !viewPort.MapEditor.IsValidState || viewPort.SpartanMode) return false;
+         if (basename == HardcodeTablesModel.OverworldSprites) return true;
+         if (basename == HardcodeTablesModel.ItemsTableName) return true;
+         if (basename == HardcodeTablesModel.MapNameTable) return true;
+         return viewPort.Tools.CodeTool.ScriptParser.DependsOn(basename).Any();
+      }
+
+      private void AddChildrenFromStreams(ITableRun array, string basename, int index) {
+         var dependentStreams = model.Streams.Where(child => child.DependsOn(basename)).ToList();
          var parentOffset = array is ArrayRun arrayRun ? arrayRun.ParentOffset.BeginningMargin : 0;
          var elementName = array.ElementNames.Count > index + parentOffset && index + parentOffset >= 0 ? array.ElementNames[index + parentOffset] : "Element " + index;
 
-         if (trainerResults.Count > 0) {
-            var selections = trainerResults.Select(result => (result, result + 1)).ToList();
-            var trainerAddresses = model.GetTable(HardcodeTablesModel.TrainerTableName) is ITableRun trainerTable ? selections.Select(s => {
-               var parentPointer = model.GetNextRun(s.Item1).PointerSources?.FirstOrDefault();
-               if (parentPointer is int source) {
-                  var index = trainerTable.ConvertByteOffsetToArrayOffset(source).ElementIndex;
-                  return (trainerTable.Start + trainerTable.ElementLength * index, trainerTable.Start + trainerTable.ElementLength * (index + 1) - 1);
-               }
-               return s;
-            }).ToList() : null;
+         if (dependentStreams.OfType<TrainerPokemonTeamRun>().Any()) {
             AddUsageChild(new ButtonArrayElementViewModel("trainer teams", () => {
-               UsageOptionsOpen = false;
-               viewPort.OpenSearchResultsTab($"{elementName} within {HardcodeTablesModel.TrainerTableName}", selections, trainerAddresses);
+               var trainerResults = model.Streams
+                  .OfType<TrainerPokemonTeamRun>()
+                  .Where(child => child.DependsOn(basename))
+                  .SelectMany(trainerRun => trainerRun.Search(basename, index))
+                  .ToList();
+               var selections = trainerResults.Select(result => (result, result + 1)).ToList();
+               var trainerAddresses = model.GetTable(HardcodeTablesModel.TrainerTableName) is ITableRun trainerTable ? selections.Select(s => {
+                  var parentPointer = model.GetNextRun(s.Item1).PointerSources?.FirstOrDefault();
+                  if (parentPointer is int source) {
+                     var trainerIndex = trainerTable.ConvertByteOffsetToArrayOffset(source).ElementIndex;
+                     return (trainerTable.Start + trainerTable.ElementLength * trainerIndex, trainerTable.Start + trainerTable.ElementLength * (trainerIndex + 1) - 1);
+                  }
+                  return s;
+               }).ToList() : null;
+               OpenUsageSearchResults($"{elementName} within {HardcodeTablesModel.TrainerTableName}", selections, trainerAddresses);
             }));
          }
 
-         if (plmResults.Count > 0) {
-            AddUsageChild(new ButtonArrayElementViewModel("level-up moves", () => {
-               UsageOptionsOpen = false;
-               viewPort.OpenSearchResultsTab($"{elementName} within {HardcodeTablesModel.LevelMovesTableName}", plmResults);
-            }));
+         if (dependentStreams.OfType<PLMRun>().Any()) {
+            AddUsageSearchChild(
+               "level-up moves",
+               "level-up moves",
+               $"{elementName} within {HardcodeTablesModel.LevelMovesTableName}",
+               () => model.Streams
+                  .OfType<PLMRun>()
+                  .Where(child => child.DependsOn(basename))
+                  .SelectMany(plmRun => plmRun.Search(index))
+                  .ToList()
+            );
          }
 
-         if (eggResults.Count > 0) {
-            AddUsageChild(new ButtonArrayElementViewModel("egg moves", () => {
-               UsageOptionsOpen = false;
-               viewPort.OpenSearchResultsTab($"{elementName} within {HardcodeTablesModel.EggMovesTableName}", eggResults);
-            }));
+         if (dependentStreams.OfType<EggMoveRun>().Any()) {
+            AddUsageSearchChild(
+               "egg moves",
+               "egg moves",
+               $"{elementName} within {HardcodeTablesModel.EggMovesTableName}",
+               () => model.Streams
+                  .OfType<EggMoveRun>()
+                  .Where(child => child.DependsOn(basename))
+                  .SelectMany(eggRun => eggRun.Search(basename, index))
+                  .ToList()
+            );
          }
 
          foreach (var table in model.Arrays) {
             if (!table.DependsOn(basename)) continue;
-            var results = new List<(int, int)>(table.Search(model, basename, index));
-            if (results.Count == 0) continue;
             var name = model.GetAnchorFromAddress(-1, table.Start);
-            AddUsageChild(new ButtonArrayElementViewModel(name, name, () => {
-               UsageOptionsOpen = false;
-               viewPort.OpenSearchResultsTab($"{elementName} within {name}", results);
-            }));
+            AddUsageSearchChild(name, name, $"{elementName} within {name}", () => table.Search(model, basename, index).ToList());
          }
 
-         if (streamResults.Count > 0) {
-            AddUsageChild(new ButtonArrayElementViewModel("other streams", () => {
-               UsageOptionsOpen = false;
-               viewPort.OpenSearchResultsTab($"{elementName} within streams", streamResults);
-            }));
+         if (dependentStreams.OfType<TableStreamRun>().Any()) {
+            AddUsageSearchChild(
+               "other streams",
+               "other streams",
+               $"{elementName} within streams",
+               () => model.Streams
+                  .OfType<TableStreamRun>()
+                  .Where(child => child.DependsOn(basename))
+                  .SelectMany(streamRun => streamRun.Search(basename, index))
+                  .ToList()
+            );
          }
 
          // only check XSE scripts for now
@@ -624,21 +654,27 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Tools {
                if (results.Count == 0) {
                   OnMessage?.Invoke(this, "No matches were found.");
                } else {
-                  UsageOptionsOpen = false;
-                  viewPort.Tools.SelectedTool = viewPort.Tools.CodeTool;
-                  viewPort.Tools.CodeTool.Mode = CodeMode.Script;
-                  viewPort.OpenSearchResultsTab($"{elementName} within scripts", results);
-                  viewPort.Tools.SelectedTool = viewPort.Tools.CodeTool;
-                  viewPort.Tools.CodeTool.Mode = CodeMode.Script;
+                  OpenUsageSearchResults(
+                     $"{elementName} within scripts",
+                     results,
+                     beforeOpen: () => {
+                        viewPort.Tools.SelectedTool = viewPort.Tools.CodeTool;
+                        viewPort.Tools.CodeTool.Mode = CodeMode.Script;
+                     },
+                     afterOpen: () => {
+                        viewPort.Tools.SelectedTool = viewPort.Tools.CodeTool;
+                        viewPort.Tools.CodeTool.Mode = CodeMode.Script;
+                     }
+                  );
                }
             }));
          }
 
          // maps
-         if (viewPort.MapEditor != null && viewPort.MapEditor.IsValidState && !viewPort.SpartanMode) {
-            var mapOptions = new MapOptionsArrayElementViewModel(dispatcher, loadMapUsageTimer, viewPort.MapEditor, basename, index);
+         if (HasPossibleMapUsages(basename)) {
+            var mapOptions = new MapOptionsArrayElementViewModel(dispatcher, viewPort.MapEditor, basename, index);
             mapOptions.MapPreviews.CollectionChanged += (sender, e) => NotifyPropertyChanged(nameof(HasUsageOptions));
-            AddUsageChild(mapOptions); // always add, but invisible when empty
+            AddUsageChild(mapOptions);
          }
       }
 

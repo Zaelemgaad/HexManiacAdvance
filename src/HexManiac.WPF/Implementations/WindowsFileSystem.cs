@@ -12,6 +12,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -26,11 +27,17 @@ using FolderBrowserDialog = System.Windows.Forms.FolderBrowserDialog;
 namespace HavenSoft.HexManiac.WPF.Implementations {
    public class WindowsFileSystem : IFileSystem, IWorkDispatcher {
       private const string QueryPalette = "/Text/HexManiacAdvance_Palette";
+      private const string InternalMetadataFolderName = "metadata";
+      private const string PortableRomFolderName = "roms";
 
       private readonly Dictionary<string, List<FileSystemWatcher>> watchers = new();
       private readonly Dictionary<string, List<Action<IFileSystem>>> listeners = new();
 
       private readonly Dispatcher dispatcher;
+
+      public string RomFolder { get; set; }
+
+      public string DefaultRomFolder => GetDefaultRomDirectory();
 
       public string CopyText {
          get {
@@ -85,6 +92,8 @@ namespace HavenSoft.HexManiac.WPF.Implementations {
 
       public LoadedFile OpenFile(string extensionDescription = null, params string[] extensionOptions) {
          var dialog = new OpenFileDialog { Filter = CreateFilterFromOptions(extensionDescription, extensionOptions) };
+         var romDirectory = GetConfiguredRomDirectory();
+         if (Directory.Exists(romDirectory)) dialog.InitialDirectory = romDirectory;
          var result = dialog.ShowDialog();
          if (result != true) return null;
          return LoadFile(dialog.FileName);
@@ -99,6 +108,18 @@ namespace HavenSoft.HexManiac.WPF.Implementations {
       }
 
       public bool Exists(string fileName) => File.Exists(fileName);
+
+      public IReadOnlyList<string> GetRomFiles(string folder) {
+         var directory = string.IsNullOrWhiteSpace(folder) ? GetConfiguredRomDirectory() : folder;
+         if (!Directory.Exists(directory)) return Array.Empty<string>();
+         try {
+            return Directory.EnumerateFiles(directory, "*.gba", SearchOption.AllDirectories)
+               .OrderBy(file => GetRelativePath(directory, file), StringComparer.CurrentCultureIgnoreCase)
+               .ToList();
+         } catch {
+            return Array.Empty<string>();
+         }
+      }
 
       public void LaunchProcess(string file, string arguments = null) {
          try {
@@ -253,10 +274,8 @@ namespace HavenSoft.HexManiac.WPF.Implementations {
 
       public bool SaveMetadata(string originalFileName, string[] metadata) {
          if (metadata == null) return true; // nothing to save
-         var metadataName = originalFileName + ".toml";
-         if (originalFileName.ToLower().EndsWith(".gba")) {
-            metadataName = Path.ChangeExtension(originalFileName, ".toml");
-         }
+         var metadataName = GetInternalMetadataCandidates(originalFileName).FirstOrDefault() ?? GetLocalMetadataPath(originalFileName);
+         Directory.CreateDirectory(Path.GetDirectoryName(metadataName));
          int tryCount = 0;
          while (tryCount < 5) {
             try {
@@ -412,12 +431,80 @@ namespace HavenSoft.HexManiac.WPF.Implementations {
       }
 
       public string[] MetadataFor(string fileName) {
-         var metadataName = Path.ChangeExtension(fileName, ".toml");
-         if (!fileName.ToLower().EndsWith(".gba")) metadataName = fileName + ".toml";
+         var metadataName = GetInternalMetadataCandidates(fileName).FirstOrDefault(File.Exists) ?? GetLocalMetadataPath(fileName);
          if (!File.Exists(metadataName)) return null;
          var lines = File.ReadAllLines(metadataName);
 
          return lines;
+      }
+
+      private static string GetApplicationDirectory() {
+         var assemblyPath = typeof(WindowsFileSystem).Assembly.Location;
+         var applicationDirectory = string.IsNullOrEmpty(assemblyPath) ? AppContext.BaseDirectory : Path.GetDirectoryName(assemblyPath);
+         return applicationDirectory ?? AppContext.BaseDirectory;
+      }
+
+      private static string GetInternalMetadataDirectory() {
+         return Path.Combine(GetApplicationDirectory(), InternalMetadataFolderName);
+      }
+
+      private static string GetDefaultRomDirectory() {
+         return Path.Combine(GetApplicationDirectory(), PortableRomFolderName);
+      }
+
+      private string GetConfiguredRomDirectory() {
+         return string.IsNullOrWhiteSpace(RomFolder) ? DefaultRomFolder : RomFolder;
+      }
+
+      private static string GetLocalMetadataPath(string fileName) {
+         if (string.IsNullOrEmpty(fileName)) return null;
+         if (fileName.EndsWith(".gba", StringComparison.OrdinalIgnoreCase)) return Path.ChangeExtension(fileName, ".toml");
+         return fileName + ".toml";
+      }
+
+      private static IEnumerable<string> GetInternalMetadataCandidates(string fileName) {
+         if (string.IsNullOrWhiteSpace(fileName)) yield break;
+
+         var directory = GetInternalMetadataDirectory();
+         var hash = TryGetFileHashPrefix(fileName);
+         if (!string.IsNullOrEmpty(hash)) yield return Path.Combine(directory, "sha256-" + hash + ".toml");
+
+         var stem = Path.GetFileNameWithoutExtension(fileName);
+         if (!string.IsNullOrWhiteSpace(stem)) yield return Path.Combine(directory, SanitizeMetadataFileName(stem) + ".toml");
+      }
+
+      private static string GetRelativePath(string root, string fileName) {
+         try {
+            var rootUri = new Uri(AppendDirectorySeparator(Path.GetFullPath(root)));
+            var fileUri = new Uri(Path.GetFullPath(fileName));
+            return Uri.UnescapeDataString(rootUri.MakeRelativeUri(fileUri).ToString()).Replace('/', Path.DirectorySeparatorChar);
+         } catch {
+            return fileName;
+         }
+      }
+
+      private static string AppendDirectorySeparator(string path) {
+         if (path.EndsWith(Path.DirectorySeparatorChar.ToString()) || path.EndsWith(Path.AltDirectorySeparatorChar.ToString())) return path;
+         return path + Path.DirectorySeparatorChar;
+      }
+
+      private static string SanitizeMetadataFileName(string fileName) {
+         var invalidCharacters = Path.GetInvalidFileNameChars();
+         var sanitized = new string(fileName.Select(character => invalidCharacters.Contains(character) ? '_' : character).ToArray());
+         return string.IsNullOrWhiteSpace(sanitized) ? "metadata" : sanitized;
+      }
+
+      private static string TryGetFileHashPrefix(string fileName) {
+         if (!File.Exists(fileName)) return null;
+         try {
+            using (var stream = File.OpenRead(fileName))
+            using (var sha256 = SHA256.Create()) {
+               var hash = BitConverter.ToString(sha256.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+               return hash.Substring(0, 16);
+            }
+         } catch {
+            return null;
+         }
       }
 
       public (short[] image, int width) LoadImage(string fileName) {
