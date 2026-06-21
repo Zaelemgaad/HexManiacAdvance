@@ -38,7 +38,6 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          int? MapLayoutCount = null,
          int? SparseLayoutAddress = null,
          int? SparseLayoutCount = null,
-         IReadOnlyList<string>? LateRepairAnchorNames = null,
          string? MapShortcutImage = null,
          string? MapShortcutDestination = null,
          IReadOnlyList<StoredAnchor>? AnchorOverrides = null,
@@ -131,9 +130,13 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          HardcodeTablesModel.FireRed,
          SparseLayoutAddress: 0x829CD8,
          SparseLayoutCount: 532,
-         LateRepairAnchorNames: new[] { HardcodeTablesModel.MapLayoutTable, "data.pokemon.moves.stats.battle", HardcodeTablesModel.OverworldSprites },
          MapShortcutImage: "data.maps.banks/0/maps/12/map/0/layout/0/blockmap/",
          MapShortcutDestination: "maps.bank0.route 3.0-12",
+         AnchorOverrides: new[] {
+            new StoredAnchor(0x829CD8, HardcodeTablesModel.MapLayoutTable, "[layout<[width:: height:: borderblock<> blockmap<`blm`> blockdata1<[isCompressed. isSecondary. padding: tileset<> pal<`ucp4:0123456789ABCDEF`> blockset<> animation<> attributes<>]1> blockdata2<[isCompressed. isSecondary. padding: tileset<> pal<`ucp4:0123456789ABCDEF`> blockset<> animation<> attributes<>]1> borderwidth. borderheight. unused:]1>]532"),
+            new StoredAnchor(0x250C04, HardcodeTablesModel.MoveDataTable, "[effect.moveeffectoptions power. type.data.pokemon.type.names accuracy. pp. effectAccuracy. target|b[]movetarget priority.|z info|b[]moveinfo unused. unused:]data.pokemon.moves.names"),
+            new StoredAnchor(0x39FDB0, HardcodeTablesModel.OverworldSprites, "[data<[starterbytes:|h paletteid:|h secondid:|h length: width: height: info.|t|palSlot::|shadowSize:|inanimate.|reflectionPalette. footprint.owfootprints unused: distribution<> sizedraw<> animation<> sprites<`osl`> ramstore<>]1>]189"),
+         },
          ValidMapIds: KnownHackMaps.ShinyGoldSigma.Select(map => map.MapId).ToHashSet(),
          KnownMaps: KnownHackMaps.ShinyGoldSigma
       );
@@ -150,7 +153,6 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          var preparedState = PrepareProfileData(model, profile, notes);
          AddReferenceRepairs(model, references, anchors, profile?.MapBankAddress != null);
          AddProfileOverrides(model, references, anchors, profile);
-         AddLateSidecarRepairs(fileName, model, anchors, profile);
          if (anchors.Count == 0) {
             RememberProfile(model, profile, preparedState);
             ApplyGotoShortcutOverride(model, profile);
@@ -236,6 +238,10 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          if (name.Contains("pokemon shiny gold sigma")) return ShinyGoldSigma;
          if (LooksLikeHeartNSoul(model)) return HeartNSoul;
          if (LooksLikeRadicalRed(model)) return RadicalRed;
+         if (LooksLikeMapBankProfile(model, Gaia)) return Gaia;
+         if (LooksLikeMapBankProfile(model, InclementEmerald)) return InclementEmerald;
+         if (LooksLikeMapBankProfile(model, InclementEmeraldBeta)) return InclementEmeraldBeta;
+         if (LooksLikeSparseLayoutProfile(model, ShinyGoldSigma)) return ShinyGoldSigma;
          return null;
       }
 
@@ -372,6 +378,65 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          if (!IsRomPointerTable(raw, RadicalRedLayoutTable, 4, requireIncreasing: true)) return false;
          if (!IsValidLayoutPointer(raw, ReadInt32(raw, RadicalRedLayoutTable))) return false;
          if (!IsRomPointer(raw, ReadInt32(raw, RadicalRedFirstPersonViewTable + 4))) return false;
+         return true;
+      }
+
+      private static bool LooksLikeMapBankProfile(IDataModel model, HackProfile profile) {
+         if (model == null || profile == null) return false;
+         if (model.GetGameCode() != profile.ReferenceCode) return false;
+         if (profile.MapBankAddress is not int bankAddress || profile.MapBankCount is not int bankCount) return false;
+         if (bankCount <= 0 || bankAddress < 0 || bankAddress + bankCount * 4 > model.Count) return false;
+
+         var raw = model.RawData;
+         var validHeaders = 0;
+         var banksToCheck = Math.Min(bankCount, 8);
+         for (int i = 0; i < banksToCheck; i++) {
+            var bankPointer = ReadInt32(raw, bankAddress + i * 4);
+            if (!IsRomPointer(raw, bankPointer)) return false;
+
+            var bankLocal = bankPointer - RomBase;
+            if (bankLocal + 4 > raw.Length) return false;
+            var headerPointer = ReadInt32(raw, bankLocal);
+            if (TryReadGenericMapHeader(raw, headerPointer)) validHeaders++;
+         }
+
+         return validHeaders >= Math.Min(3, banksToCheck);
+      }
+
+      private static bool LooksLikeSparseLayoutProfile(IDataModel model, HackProfile profile) {
+         if (model == null || profile == null) return false;
+         if (model.GetGameCode() != profile.ReferenceCode) return false;
+         if (profile.SparseLayoutAddress is not int layoutAddress || profile.SparseLayoutCount is not int layoutCount) return false;
+         if (layoutCount <= 0 || layoutAddress < 0 || layoutAddress + layoutCount * 4 > model.Count) return false;
+
+         var raw = model.RawData;
+         var validLayouts = 0;
+         var entriesToCheck = Math.Min(layoutCount, 64);
+         for (int i = 0; i < entriesToCheck; i++) {
+            var pointer = ReadInt32(raw, layoutAddress + i * 4);
+            if (pointer == 0 || pointer == Pointer.NULL) continue;
+            if (IsValidLayoutPointer(raw, pointer)) validLayouts++;
+         }
+
+         return validLayouts >= 8;
+      }
+
+      private static bool TryReadGenericMapHeader(byte[] raw, int headerPointer) {
+         var headerLocal = headerPointer - RomBase;
+         if (headerPointer < RomBase || !headerLocal.InRange(0, raw.Length - 28)) return false;
+
+         var layoutPointer = ReadInt32(raw, headerLocal);
+         if (!IsValidLayoutPointer(raw, layoutPointer)) return false;
+
+         var eventsPointer = ReadInt32(raw, headerLocal + 4);
+         if (!IsOptionalRomPointer(raw, eventsPointer)) return false;
+
+         var mapScriptsPointer = ReadInt32(raw, headerLocal + 8);
+         if (!IsOptionalRomPointer(raw, mapScriptsPointer, allowThumb: true)) return false;
+
+         var connectionPointer = ReadInt32(raw, headerLocal + 12);
+         if (!IsOptionalRomPointer(raw, connectionPointer)) return false;
+
          return true;
       }
 
@@ -538,27 +603,6 @@ namespace HavenSoft.HexManiac.Core.ViewModels.Map {
          var width = BitConverter.ToInt32(data.Skip(local).Take(4).ToArray(), 0);
          var height = BitConverter.ToInt32(data.Skip(local + 4).Take(4).ToArray(), 0);
          return width > 0 && width < 500 && height > 0 && height < 500;
-      }
-
-      private static void AddLateSidecarRepairs(string fileName, IDataModel model, IList<StoredAnchor> anchors, HackProfile? profile) {
-         if (profile?.LateRepairAnchorNames == null || profile.LateRepairAnchorNames.Count == 0) return;
-
-         var metadataPath = Path.ChangeExtension(fileName, ".toml");
-         if (!File.Exists(metadataPath)) return;
-
-         StoredMetadata metadata;
-         try {
-            metadata = new StoredMetadata(File.ReadAllLines(metadataPath));
-         } catch {
-            return;
-         }
-
-         foreach (var name in profile.LateRepairAnchorNames) {
-            if (ITableRunExtensions.GetTable(model, name) != null) continue;
-            var stored = metadata.NamedAnchors.FirstOrDefault(anchor => anchor.Name == name);
-            if (stored == null) continue;
-            UpsertAnchor(anchors, new StoredAnchor(stored.Address, stored.Name, stored.Format, stored.Hash));
-         }
       }
 
       private static void ApplyGotoShortcutOverride(IDataModel model, HackProfile? profile) {
